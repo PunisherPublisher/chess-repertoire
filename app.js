@@ -1594,10 +1594,10 @@ function renderStatus() {
   $('nav-end').disabled = atEnd;
   $('btn-delete').disabled = atStart;
 
-  for (const s of ['white', 'black']) $('tab-' + s).setAttribute('aria-selected', String(state.side === s));
 }
 
 function refresh() {
+  for (const side of ['white', 'black']) $('tab-' + side).setAttribute('aria-selected', String(state.side === side));
   document.querySelector('main.layout').hidden = map.on;
   $('map-view').hidden = !map.on;
   if (map.on) {
