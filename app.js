@@ -67,8 +67,7 @@ function load() {
     const data = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
     if (data) {
       for (const s of ['white', 'black']) {
-        if (validTree(data[s])) state.trees[s] = data[s];
-        if (Array.isArray(data.paths?.[s])) state.paths[s] = trimPath(state.trees[s], data.paths[s]);
+        if (validTree(data[s])) state.trees[s] = data[s]; // the app always opens at the start position
       }
       if (data.side === 'white' || data.side === 'black') state.side = data.side;
     }
