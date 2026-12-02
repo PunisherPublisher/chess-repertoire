@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="styles.css?v=11">
+<link rel="stylesheet" href="styles.css?v=12">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -94,6 +94,10 @@
         <select id="rating-max" aria-label="Highest rating"></select>
       </span>
       <span class="ctl">
+        <label for="engine-lines" title="How many of the engine's best moves to show (Lichess cloud evaluation, at most 5)">Engine moves</label>
+        <input id="engine-lines" type="number" min="0" max="5" step="1" inputmode="numeric">
+      </span>
+      <span class="ctl">
         <label for="min-share">Hide moves under</label>
         <input id="min-share" type="number" min="0" max="50" step="1" inputmode="numeric">
         <span>%</span>
@@ -135,6 +139,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=11"></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>

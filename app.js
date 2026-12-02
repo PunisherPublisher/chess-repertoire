@@ -9,7 +9,7 @@ const EXPLORER_KEY = 'chessrep.explorer';
 // Lichess groups games into rating buckets: 1600 means 1600–1799, 2500 means 2500 and up.
 const BUCKETS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
 const NO_LIMIT = 9999;
-const explorerOpts = { ratingMin: 1600, ratingMax: 2000, minShare: 0 };
+const explorerOpts = { ratingMin: 1600, ratingMax: 2000, minShare: 0, engineLines: 3 };
 
 function loadExplorerOpts() {
   try {
@@ -18,6 +18,7 @@ function loadExplorerOpts() {
       if (BUCKETS.includes(o.ratingMin)) explorerOpts.ratingMin = o.ratingMin;
       if (BUCKETS.includes(o.ratingMax) || o.ratingMax === NO_LIMIT) explorerOpts.ratingMax = o.ratingMax;
       if (o.minShare >= 0 && o.minShare <= 50) explorerOpts.minShare = o.minShare;
+      if (Number.isInteger(o.engineLines) && o.engineLines >= 0 && o.engineLines <= 5) explorerOpts.engineLines = o.engineLines;
     }
   } catch {}
   if (explorerOpts.ratingMax <= explorerOpts.ratingMin) explorerOpts.ratingMax = NO_LIMIT;
@@ -751,6 +752,48 @@ function judgeMove(fen, san) {
   return { ...j, text: `${j.name}: ${san} is ${fmtScore(s)}, the engine prefers ${bestSan} (${fmtScore(pvScore(best))}). Lichess cloud evaluation, depth ${parent.depth}.` };
 }
 
+// The engine's best moves here (up to 5, as many as Lichess has saved), above the explorer table.
+// Moves hardly anyone plays are tagged "rare": possible surprise weapons.
+function renderEngineLines(ex, fen, data, total) {
+  const n = explorerOpts.engineLines;
+  if (!n) return;
+  const box = document.createElement('div');
+  box.className = 'engine-lines';
+  box.append(Object.assign(document.createElement('span'), { className: 'el-label', textContent: 'Engine' }));
+  const here = cache.get(evalKey(fen));
+  if (!here) {
+    if (failed.has(evalKey(fen))) return;
+    wantEval(fen);
+    box.append(Object.assign(document.createElement('span'), { className: 'el-note', textContent: 'loading…' }));
+  } else if (!here.pvs.length) {
+    box.append(Object.assign(document.createElement('span'), { className: 'el-note', textContent: 'no evaluation for this position' }));
+  } else {
+    here.pvs.slice(0, n).forEach((pv, i) => {
+      let san;
+      try { san = new Chess(fen).move({ from: pv.u.slice(0, 2), to: pv.u.slice(2, 4), promotion: pv.u[4] }).san; } catch {}
+      if (!san) { // castling written king-takes-rook (e1h1)
+        try { san = new Chess(fen).move(pv.u[2] === 'h' ? 'O-O' : 'O-O-O').san; } catch { return; }
+      }
+      const m = data.moves.find((x) => x.san === san);
+      const share = m && total ? (m.white + m.draws + m.black) / total : 0;
+      const b = document.createElement('button');
+      b.className = 'el-move' + (i === 0 ? ' best' : '');
+      b.title = `Play ${san}. ${share ? `Played in ${fmtChance(share)} of games.` : 'Not played in these games.'}`;
+      b.innerHTML = '<span class="el-rank"></span><span class="el-san"></span><span class="el-score"></span>';
+      b.querySelector('.el-rank').textContent = `${i + 1}.`;
+      b.querySelector('.el-san').textContent = san;
+      b.querySelector('.el-score').textContent = fmtScore(pvScore(pv));
+      if (share < MIN_EVAL_SHARE / 100) b.append(Object.assign(document.createElement('span'), { className: 'el-rare', textContent: 'rare' }));
+      b.addEventListener('click', () => playMove(san));
+      box.append(b);
+    });
+    if (here.pvs.length < n) {
+      box.append(Object.assign(document.createElement('span'), { className: 'el-note', title: 'Lichess has saved fewer engine lines for this position.', textContent: `(${here.pvs.length} saved)` }));
+    }
+  }
+  ex.append(box);
+}
+
 function markEl(j) {
   const el = document.createElement('span');
   el.className = 'judge ' + j.cls;
@@ -834,6 +877,7 @@ function renderExplorer(data) {
   const fen = positionAt(path()).chess.fen();
   const myTurn = fen.split(' ')[1] === myColor();
   const bestU = cache.get(evalKey(fen))?.pvs[0]?.u;
+  renderEngineLines(ex, fen, data, total);
   ex.insertAdjacentHTML('beforeend', '<div class="ex-head"><span>Move</span><span>Games</span><span>Share</span><span title="Engine evaluation after the move (Lichess cloud, + = White better)">Eval</span><span>White / Draw / Black</span></div>');
   for (const m of shown) {
     const t = m.white + m.draws + m.black;
@@ -2046,6 +2090,13 @@ $('rating-max').addEventListener('change', (e) => {
   saveExplorerOpts();
   refresh();
 });
+$('engine-lines').addEventListener('input', (e) => {
+  const v = Number(e.target.value);
+  if (!Number.isInteger(v) || v < 0 || v > 5) return;
+  explorerOpts.engineLines = v;
+  saveExplorerOpts();
+  requestExplorer();
+});
 $('min-share').addEventListener('input', (e) => {
   const v = Number(e.target.value);
   if (!Number.isFinite(v) || v < 0 || v > 50) return;
@@ -2068,6 +2119,7 @@ for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { if (so
 loadExplorerOpts();
 fillRatingSelects();
 $('min-share').value = explorerOpts.minShare;
+$('engine-lines').value = explorerOpts.engineLines;
 await loadSavedExplorer();
 refresh();
 

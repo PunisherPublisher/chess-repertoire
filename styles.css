@@ -354,3 +354,15 @@ button.small { padding: 2px 9px; font-size: 12px; }
 .judge.inaccuracy { color: #c8a02a; }
 .judge.mistake { color: #e07b2c; }
 .judge.blunder { color: var(--bad); }
+
+/* Engine's top moves above the explorer */
+.engine-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 10px; }
+.el-label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: 2px; }
+.el-note { color: var(--muted); font-size: 12px; }
+.el-move { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 9px; border-radius: 14px; font-variant-numeric: tabular-nums; }
+.el-move.best { border-color: var(--accent); }
+.el-rank { color: var(--muted); font-size: 11px; }
+.el-san { font: 600 13px var(--font-mono); }
+.el-score { font: 12px var(--font-mono); color: var(--muted); }
+.el-move.best .el-score { color: var(--fg); }
+.el-rare { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--panel); background: var(--accent); border-radius: 8px; padding: 0 5px; }
