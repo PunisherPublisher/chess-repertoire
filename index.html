@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="styles.css?v=13">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -24,6 +24,7 @@
   <nav class="tabs modes" aria-label="Mode">
     <button id="mode-build" aria-pressed="true">Build</button>
     <button id="mode-practice" aria-pressed="false">Practice <span id="practice-count" class="count" hidden></span></button>
+    <button id="mode-map" aria-pressed="false" title="Diagram of every move in this repertoire">Map</button>
   </nav>
   <p id="pos-name" class="pos-name" aria-live="polite"></p>
   <div class="file-actions">
@@ -107,6 +108,21 @@
   </section>
 </main>
 
+<section id="map-view" class="map-view" hidden>
+  <div class="map-bar">
+    <h2 id="map-title">White repertoire</h2>
+    <span id="map-stats" class="filter"></span>
+    <span class="map-help">Drag to move · scroll to zoom · click a move to open it</span>
+    <div class="map-actions">
+      <button id="map-fit" class="ghost small">Fit</button>
+      <button id="map-fold" class="ghost small" title="Fold every line after the first two moves">Fold all</button>
+      <button id="map-unfold" class="ghost small">Unfold all</button>
+      <button id="map-close" class="ghost small" title="Back to Build (Esc)">Close</button>
+    </div>
+  </div>
+  <svg id="map-svg" class="map-svg" role="img" aria-label="Diagram of the repertoire"><g id="map-g"></g></svg>
+</section>
+
 <dialog id="account" class="settings">
   <form method="dialog">
     <h2>Account</h2>
@@ -139,6 +155,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>

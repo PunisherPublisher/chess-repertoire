@@ -366,3 +366,37 @@ button.small { padding: 2px 9px; font-size: 12px; }
 .el-score { font: 12px var(--font-mono); color: var(--muted); }
 .el-move.best .el-score { color: var(--fg); }
 .el-rare { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--panel); background: var(--accent); border-radius: 8px; padding: 0 5px; }
+
+/* Map: diagram of the whole repertoire */
+.map-view {
+  display: flex; flex-direction: column; height: calc(100vh - 90px); min-height: 360px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+}
+.map-view[hidden] { display: none; }
+.map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.map-bar h2 { font: 600 14px var(--font-head); text-transform: uppercase; letter-spacing: .05em; margin: 0; }
+.map-help { color: var(--muted); font-size: 12px; }
+.map-actions { display: flex; gap: 6px; margin-left: auto; }
+.map-svg { flex: 1; width: 100%; min-height: 0; cursor: grab; touch-action: none; user-select: none; }
+.map-svg.dragging { cursor: grabbing; }
+.map-svg .edge { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.map-svg .node { cursor: pointer; }
+.map-svg .node rect { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
+.map-svg .node text { font: 12px var(--font-mono); fill: var(--fg); dominant-baseline: central; }
+.map-svg .node.mine rect { fill: var(--accent-soft); stroke: var(--accent); }
+.map-svg .node.mine text { fill: var(--accent); font-weight: 600; }
+.map-svg .node.root rect { fill: var(--accent); stroke: var(--accent); }
+.map-svg .node.root text { fill: var(--panel); font-weight: 600; }
+.map-svg .node.cur rect { stroke: var(--fg); stroke-width: 2.5; }
+.map-svg .node:hover rect { stroke: var(--fg); }
+.map-svg .judge-t { font-weight: 700; }
+.map-svg .judge-t.inaccuracy { fill: #c8a02a; }
+.map-svg .judge-t.mistake { fill: #e07b2c; }
+.map-svg .judge-t.blunder { fill: var(--bad); }
+.map-svg .chance-t { font: 11px var(--font-ui); fill: var(--muted); dominant-baseline: central; }
+.map-svg .fold { cursor: pointer; }
+.map-svg .fold circle { fill: var(--panel); stroke: var(--muted); }
+.map-svg .fold text { font: 600 11px var(--font-ui); fill: var(--muted); text-anchor: middle; dominant-baseline: central; }
+.map-svg .fold:hover circle { stroke: var(--fg); }
+.map-svg .more rect { fill: var(--panel); stroke: var(--muted); stroke-dasharray: 3 2; }
+.map-svg .more text { font: 600 11px var(--font-ui); fill: var(--muted); dominant-baseline: central; }

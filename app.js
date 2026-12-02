@@ -559,6 +559,7 @@ async function pump() {
 
 // New Lichess data: redraw what uses it (tree rows, and the explorer when evaluations came in).
 function dataArrived() {
+  if (map.on) { renderMap(); evalArrived = false; return; }
   renderTree();
   if (evalArrived && !practice.on) {
     const data = cache.get(cacheKey(positionAt(path()).chess.fen()));
@@ -1325,8 +1326,9 @@ const fmtDay = (d) => {
 function renderPracticeButton() {
   const { due, newToday } = practiceCounts();
   const n = due + newToday;
-  $('mode-build').setAttribute('aria-pressed', String(!practice.on));
-  $('mode-practice').setAttribute('aria-pressed', String(practice.on));
+  $('mode-build').setAttribute('aria-pressed', String(!practice.on && !map.on));
+  $('mode-practice').setAttribute('aria-pressed', String(practice.on && !map.on));
+  $('mode-map').setAttribute('aria-pressed', String(map.on));
   $('practice-count').textContent = n ? String(n) : '';
   $('practice-count').hidden = !n;
   $('mode-practice').title = n ? `${due} due, ${newToday} new today` : 'Nothing due today';
@@ -1596,6 +1598,13 @@ function renderStatus() {
 }
 
 function refresh() {
+  document.querySelector('main.layout').hidden = map.on;
+  $('map-view').hidden = !map.on;
+  if (map.on) {
+    $('pos-name').hidden = true;
+    renderPracticeButton();
+    return renderMap();
+  }
   $('practice-panel').hidden = !practice.on;
   document.querySelector('.tree-panel').hidden = practice.on;
   document.querySelector('.explorer-panel').hidden = practice.on;
@@ -1616,6 +1625,213 @@ function renderBranchButton() {
   const has = p.length > 0 && node && cardIndex(p).index.size > 0;
   $('btn-branch').hidden = !has;
 }
+
+// ---------- Map: diagram of the whole repertoire ----------
+// Every saved move as a box, lines branching left to right. Your moves are green and get
+// the engine's ?! / ? / ?? marks; each line end shows its chance of being reached.
+// Drag to pan, scroll to zoom, click a box to open that position in Build, click the
+// circle on a box to fold or unfold what follows.
+const MAP = { row: 30, h: 22, gap: 26, charW: 7.3, pad: 12 };
+const map = {
+  on: false,
+  folded: { white: new Set(), black: new Set() }, // paths (joined by spaces) folded shut
+  view: { white: null, black: null },             // { x, y, k } per colour
+  drag: null,
+  moved: false,
+};
+let mapTimer = 0;
+
+function setMapMode(on) {
+  if (map.on === on) return;
+  if (on) { endSession(); practice.on = false; closeConfirm(); state.selected = null; }
+  map.on = on;
+  refresh();
+}
+
+const mapKey = (p) => p.join(' ');
+const mapLabel = (p) => (p.length ? moveLabel(p.length - 1, p[p.length - 1]) : 'Start');
+
+// Places the boxes: each line end gets its own row, a branch sits midway between its first
+// and last line. Columns are as wide as the longest label (monospace font).
+function layoutMap() {
+  const root = tree();
+  const folded = map.folded[state.side];
+  const items = [];
+  let rows = 0;
+  let maxDepth = 0;
+  let maxLen = 5;
+  const walk = (node, p, parent) => {
+    const label = mapLabel(p);
+    const mine = p.length > 0 && (p.length % 2 === 1) === (state.side === 'white');
+    const shut = p.length > 0 && node.children.length > 0 && folded.has(mapKey(p));
+    const item = { node, p, parent, label, mine, shut, depth: p.length };
+    items.push(item);
+    maxDepth = Math.max(maxDepth, p.length);
+    maxLen = Math.max(maxLen, label.length + (mine ? 2 : 0));
+    if (!node.children.length || shut) item.row = rows++;
+    else {
+      const kids = node.children.map((c) => walk(c, [...p, c.san], item));
+      item.row = (kids[0].row + kids[kids.length - 1].row) / 2;
+    }
+    return item;
+  };
+  walk(root, [], null);
+  const boxW = Math.ceil(maxLen * MAP.charW) + 2 * MAP.pad;
+  const col = boxW + MAP.gap + 14; // room for the fold circle
+  for (const it of items) { it.x = it.depth * col; it.y = it.row * MAP.row; }
+  return { items, rows, boxW, width: (maxDepth + 1) * col + 90, height: Math.max(1, rows) * MAP.row };
+}
+
+function svgEl(tag, attrs = {}, text) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  if (text != null) el.textContent = text;
+  return el;
+}
+
+let mapLayout = null;
+function renderMap() {
+  clearTimeout(mapTimer);
+  const root = tree();
+  $('map-title').textContent = state.side === 'white' ? 'White repertoire' : 'Black repertoire';
+  const lines = root.children.length ? countLines(root) : 0;
+  $('map-stats').textContent = lines ? `${lines} line${lines === 1 ? '' : 's'} · ${countMoves(root) - 1} moves` : 'No moves yet';
+  const g = $('map-g');
+  g.replaceChildren();
+  const L = (mapLayout = layoutMap());
+  const cur = state.paths[state.side];
+  const H = MAP.h;
+
+  for (const it of L.items) { // lines first, so boxes sit on top
+    if (!it.parent) continue;
+    const x1 = it.parent.x + L.boxW, y1 = it.parent.y + H / 2;
+    const x2 = it.x, y2 = it.y + H / 2, mx = (x1 + x2) / 2;
+    g.append(svgEl('path', { class: 'edge', d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}` }));
+  }
+
+  for (const it of L.items) {
+    const node = svgEl('g', {
+      class: 'node' + (it.mine ? ' mine' : '') + (it.depth ? '' : ' root') + (samePath(it.p, cur) ? ' cur' : ''),
+      transform: `translate(${it.x},${it.y})`,
+    });
+    node.append(svgEl('rect', { width: L.boxW, height: H, rx: 5 }));
+    const t = svgEl('text', { x: MAP.pad, y: H / 2 }, it.label);
+    if (it.mine) {
+      const j = judgeMove(positionAt(it.p.slice(0, -1)).chess.fen(), it.p[it.p.length - 1]);
+      if (j) {
+        t.append(svgEl('tspan', { class: 'judge-t ' + j.cls, dx: 3 }, j.mark));
+        node.append(svgEl('title', {}, j.text));
+      }
+    }
+    node.append(t);
+    node.dataset.path = mapKey(it.p);
+    g.append(node);
+
+    const end = it.x + L.boxW;
+    if (it.shut) {
+      const n = countLines(it.node);
+      const more = svgEl('g', { class: 'fold more', transform: `translate(${end + 8},${it.y + 2})`, 'data-fold': mapKey(it.p) });
+      const label = `+${n} line${n === 1 ? '' : 's'}`;
+      more.append(svgEl('rect', { width: label.length * 6.5 + 14, height: H - 4, rx: 9 }), svgEl('text', { x: 7, y: (H - 4) / 2 }, label));
+      more.append(svgEl('title', {}, 'Unfold'));
+      g.append(more);
+    } else if (it.node.children.length && it.depth) {
+      const f = svgEl('g', { class: 'fold', transform: `translate(${end + 9},${it.y + H / 2})`, 'data-fold': mapKey(it.p) });
+      f.append(svgEl('circle', { r: 7 }), svgEl('text', { y: 0.5 }, '−'), svgEl('title', {}, 'Fold this branch'));
+      g.append(f);
+    } else if (!it.node.children.length && it.depth) {
+      g.append(svgEl('text', { class: 'chance-t', x: end + 8, y: it.y + H / 2 }, fmtChance(reachChance(it.p))));
+    }
+  }
+
+  if (!map.view[state.side]) fitMap(true);
+  else applyMapView();
+}
+
+function applyMapView() {
+  const v = map.view[state.side];
+  $('map-g').setAttribute('transform', `translate(${v.x},${v.y}) scale(${v.k})`);
+}
+
+// Whole diagram in view. On first open of a big repertoire: normal size, start at the left.
+function fitMap(first = false) {
+  const svg = $('map-svg').getBoundingClientRect();
+  const L = mapLayout;
+  if (!L || !svg.width) return;
+  const m = 20;
+  let k = Math.min((svg.width - 2 * m) / L.width, (svg.height - 2 * m) / L.height, 1.4);
+  if (first && k < 0.7) {
+    k = 1;
+    const curIt = L.items.find((it) => samePath(it.p, state.paths[state.side])) || L.items[0];
+    map.view[state.side] = { k, x: m, y: svg.height / 2 - (curIt.y + MAP.h / 2) * k };
+  } else {
+    map.view[state.side] = { k, x: (svg.width - L.width * k) / 2, y: (svg.height - L.height * k) / 2 };
+  }
+  applyMapView();
+}
+
+function setFolds(fn) {
+  const set = map.folded[state.side];
+  set.clear();
+  const walk = (node, p) => {
+    if (p.length && node.children.length && fn(p)) { set.add(mapKey(p)); return; }
+    for (const c of node.children) walk(c, [...p, c.san]);
+  };
+  walk(tree(), []);
+  renderMap();
+  fitMap(true);
+}
+
+// Panning and zooming.
+const mapSvg = $('map-svg');
+mapSvg.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const v = map.view[state.side];
+  map.drag = { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y, id: e.pointerId };
+  map.moved = false;
+});
+mapSvg.addEventListener('pointermove', (e) => {
+  const d = map.drag;
+  if (!d || d.id !== e.pointerId) return;
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!map.moved && Math.hypot(dx, dy) < 4) return;
+  if (!map.moved) { map.moved = true; mapSvg.setPointerCapture(e.pointerId); mapSvg.classList.add('dragging'); }
+  const v = map.view[state.side];
+  v.x = d.vx + dx;
+  v.y = d.vy + dy;
+  applyMapView();
+});
+const endMapDrag = () => { map.drag = null; mapSvg.classList.remove('dragging'); };
+mapSvg.addEventListener('pointerup', endMapDrag);
+mapSvg.addEventListener('pointercancel', endMapDrag);
+mapSvg.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const v = map.view[state.side];
+  if (!v) return;
+  const r = mapSvg.getBoundingClientRect();
+  const px = e.clientX - r.left, py = e.clientY - r.top;
+  const k = Math.min(3, Math.max(0.15, v.k * Math.exp(-e.deltaY * 0.0015)));
+  v.x = px - ((px - v.x) * k) / v.k;
+  v.y = py - ((py - v.y) * k) / v.k;
+  v.k = k;
+  applyMapView();
+}, { passive: false });
+mapSvg.addEventListener('click', (e) => {
+  if (map.moved) { map.moved = false; return; } // end of a drag, not a click
+  const fold = e.target.closest('[data-fold]');
+  if (fold) {
+    const set = map.folded[state.side];
+    const key = fold.dataset.fold;
+    if (set.has(key)) set.delete(key); else set.add(key);
+    renderMap();
+    return;
+  }
+  const node = e.target.closest('.node');
+  if (!node) return;
+  const p = node.dataset.path ? node.dataset.path.split(' ') : [];
+  map.on = false;
+  goTo(p);
+});
 
 // ---------- Export / import ----------
 function exportFile() {
@@ -2010,8 +2226,14 @@ $('btn-sound').addEventListener('click', () => {
   renderSoundButton();
   if (soundOn) playSound('move');
 });
-$('mode-build').addEventListener('click', () => setPracticeMode(false));
-$('mode-practice').addEventListener('click', () => setPracticeMode(true));
+$('mode-build').addEventListener('click', () => { setMapMode(false); setPracticeMode(false); });
+$('mode-practice').addEventListener('click', () => { setMapMode(false); setPracticeMode(true); });
+$('mode-map').addEventListener('click', () => setMapMode(true));
+$('map-close').addEventListener('click', () => setMapMode(false));
+$('map-fit').addEventListener('click', () => fitMap());
+$('map-unfold').addEventListener('click', () => setFolds(() => false));
+$('map-fold').addEventListener('click', () => setFolds((p) => p.length >= 4));
+addEventListener('resize', () => { if (map.on) applyMapView(); });
 $('btn-branch').addEventListener('click', () => {
   const start = trimPath(tree(), path());
   setPracticeMode(true);
@@ -2049,6 +2271,10 @@ $('token-save').addEventListener('click', () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select, dialog')) return;
+  if (map.on) {
+    if (e.key === 'Escape' && $('confirm').hidden) setMapMode(false);
+    return;
+  }
   if (practice.on) {
     if (e.key === 'Escape') { state.selected = null; renderBoard(); }
     return;
