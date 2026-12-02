@@ -1,0 +1,27 @@
+# Chess Repertoire
+
+Build and practise your chess opening repertoire in the browser.
+
+**Open the app:** https://punisherpublisher.github.io/
+
+- Separate White and Black repertoire trees; several moves per position allowed.
+- Lichess opening explorer statistics (blitz, rapid, classical) with an adjustable rating range.
+- Chance of reaching each position, opening names, and arrows that show which popular
+  opponent replies your repertoire covers (blue) and which it misses (red).
+- Practice mode with spaced repetition: the app plays the opponent, you play your moves.
+- Works offline after the first visit and can be installed as an app
+  (Edge/Chrome: the install icon in the address bar; phones: "Add to Home screen").
+
+## Getting started
+
+The explorer statistics come from Lichess, which needs a free personal token:
+open Settings (⚙) in the app and follow the three steps there.
+
+Your repertoire, practice progress and token are stored only in your own browser.
+Use **Export** to save a backup file or to move your repertoire to another computer
+or browser, and **Import** to load it there.
+
+## Credits
+
+- [chess.js](https://github.com/jhlywa/chess.js) (BSD 2-Clause), bundled in `lib/`.
+- Opening statistics from the [Lichess opening explorer](https://lichess.org/analysis#explorer).

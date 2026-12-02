@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Repertoire</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
+<link rel="stylesheet" href="styles.css?v=9">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#2f6b4f">
+<meta name="description" content="Build and practise your chess opening repertoire with Lichess statistics.">
+</head>
+<body>
+<header class="top">
+  <h1>Chess Repertoire</h1>
+  <nav class="tabs" role="tablist" aria-label="Repertoire">
+    <button id="tab-white" role="tab" data-side="white">White</button>
+    <button id="tab-black" role="tab" data-side="black">Black</button>
+  </nav>
+  <nav class="tabs modes" aria-label="Mode">
+    <button id="mode-build" aria-pressed="true">Build</button>
+    <button id="mode-practice" aria-pressed="false">Practice <span id="practice-count" class="count" hidden></span></button>
+  </nav>
+  <p id="pos-name" class="pos-name" aria-live="polite"></p>
+  <div class="file-actions">
+    <button id="btn-export" class="ghost">Export</button>
+    <label class="ghost button" for="file-import">Import</label>
+    <input id="file-import" type="file" accept=".json,application/json" hidden>
+    <button id="btn-sound" class="ghost" aria-label="Sound"></button>
+    <button id="btn-settings" class="ghost" title="Settings" aria-label="Settings">&#x2699;&#xFE0E;</button>
+  </div>
+</header>
+
+<div id="confirm" class="confirm" hidden>
+  <p id="confirm-text"></p>
+  <div class="confirm-actions">
+    <button id="confirm-yes" class="danger">Replace</button>
+    <button id="confirm-no" class="ghost">Cancel</button>
+  </div>
+</div>
+
+<main class="layout">
+  <section id="practice-panel" class="panel practice-panel" hidden>
+    <div class="panel-head">
+      <h2>Practice</h2>
+      <span id="pr-side" class="filter"></span>
+    </div>
+    <div id="pr-body" class="pr-body"></div>
+  </section>
+
+  <section class="panel tree-panel">
+    <div class="panel-head">
+      <h2 id="tree-title">White repertoire</h2>
+      <span id="tree-stats" class="filter"></span>
+      <button id="btn-branch" class="ghost small" hidden title="Drill every move of yours below this position now, whatever the schedule says">Practise this branch</button>
+    </div>
+    <nav id="crumbs" class="crumbs" aria-label="Moves leading here"></nav>
+    <div id="tree" class="tree"></div>
+  </section>
+
+  <section class="board-col">
+    <div id="board" class="board" aria-label="Chess board"></div>
+    <div class="board-bar">
+      <div class="nav">
+        <button id="nav-start" title="Start (Home)" aria-label="Go to start">&#x23EE;</button>
+        <button id="nav-back" title="Back (Left arrow)" aria-label="Back">&#x25C0;</button>
+        <button id="nav-fwd" title="Forward (Right arrow)" aria-label="Forward">&#x25B6;</button>
+        <button id="nav-end" title="End of line (End)" aria-label="Go to end of line">&#x23ED;</button>
+        <button id="nav-flip" title="Flip board" aria-label="Flip board">&#x21C5;</button>
+      </div>
+      <button id="btn-delete" class="ghost danger-text">Delete from here</button>
+    </div>
+    <div id="draft-bar" class="draft-bar" hidden>
+      <span id="draft-count"></span>
+      <button id="btn-save" class="primary" title="Save (Enter)">Save new moves</button>
+    </div>
+    <p id="turn" class="turn"></p>
+  </section>
+
+  <section class="panel explorer-panel">
+    <div class="panel-head">
+      <h2>Lichess explorer</h2>
+      <span class="filter">blitz, rapid, classical</span>
+    </div>
+    <div class="ex-controls">
+      <span class="ctl">
+        <label for="rating-min">Rating</label>
+        <select id="rating-min" aria-label="Lowest rating"></select>
+        <span aria-hidden="true">–</span>
+        <select id="rating-max" aria-label="Highest rating"></select>
+      </span>
+      <span class="ctl">
+        <label for="min-share">Hide moves under</label>
+        <input id="min-share" type="number" min="0" max="50" step="1" inputmode="numeric">
+        <span>%</span>
+      </span>
+    </div>
+    <div id="explorer" class="explorer"></div>
+  </section>
+</main>
+
+<dialog id="settings" class="settings">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <label for="token">Lichess token</label>
+    <p>The Lichess explorer needs a free personal token:</p>
+    <ol class="steps">
+      <li>Log in to Lichess and open
+        <a href="https://lichess.org/account/oauth/token/create?description=Chess+Repertoire" target="_blank" rel="noopener">the token page</a>.</li>
+      <li>Leave every permission unticked and click <em>Create</em>.</li>
+      <li>Copy the token (it starts with <code>lip_</code>) and paste it below.</li>
+    </ol>
+    <p>It is stored only in this browser and sent only to Lichess.</p>
+    <input id="token" type="password" placeholder="lip_..." autocomplete="off">
+    <div class="dialog-actions">
+      <button id="token-save" value="save" class="primary">Save</button>
+      <button value="cancel" class="ghost">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="app.js?v=9"></script>
+</body>
+</html>
