@@ -2,7 +2,7 @@
 
 Build and practise your chess opening repertoire in the browser.
 
-**Open the app:** https://punisherpublisher.github.io/
+**Open the app:** https://punisherpublisher.github.io/chess-repertoire/
 
 - Separate White and Black repertoire trees; several moves per position allowed.
 - Lichess opening explorer statistics (blitz, rapid, classical) with an adjustable rating range.
