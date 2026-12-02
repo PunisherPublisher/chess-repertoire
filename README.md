@@ -8,7 +8,11 @@ Build and practise your chess opening repertoire in the browser.
 - Lichess opening explorer statistics (blitz, rapid, classical) with an adjustable rating range.
 - Chance of reaching each position, opening names, and arrows that show which popular
   opponent replies your repertoire covers (blue) and which it misses (red).
+- Engine evaluations (Lichess cloud) for every explorer move, and ?! / ? / ?? marks on
+  repertoire moves the engine finds clearly worse than its best move.
 - Practice mode with spaced repetition: the app plays the opponent, you play your moves.
+- Sign in with Google to save your repertoire and practice progress online and continue
+  in any browser; log in with Lichess for the explorer.
 - Works offline after the first visit and can be installed as an app
   (Edge/Chrome: the install icon in the address bar; phones: "Add to Home screen").
 
