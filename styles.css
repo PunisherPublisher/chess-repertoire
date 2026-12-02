@@ -116,12 +116,14 @@ button:disabled { opacity: .4; cursor: default; border-color: var(--line); }
 }
 .tree-panel, .practice-panel { grid-area: tree; }
 .board-col { grid-area: board; min-width: 0; }
-.explorer-panel { grid-area: explorer; }
-.tree-panel, .explorer-panel {
+.ex-col { grid-area: explorer; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.tree-panel, .ex-col {
   display: flex; flex-direction: column;
   max-height: calc(100vh - 80px); position: sticky; top: 12px;
 }
-.tree-panel .tree, .explorer-panel .explorer { flex: 1; min-height: 0; overflow: auto; }
+.tree-panel .tree { flex: 1; min-height: 0; overflow: auto; }
+.ex-col { overflow: auto; }
+.explorer-panel, .me-panel { flex-shrink: 0; }
 
 @media (max-width: 1100px) {
   .layout {
@@ -129,7 +131,7 @@ button:disabled { opacity: .4; cursor: default; border-color: var(--line); }
     grid-template-columns: minmax(240px, 1fr) var(--board);
     grid-template-areas: "tree board" "explorer explorer";
   }
-  .explorer-panel { max-height: none; position: static; }
+  .ex-col { max-height: none; position: static; overflow: visible; }
 }
 @media (max-width: 700px) {
   .layout {
@@ -400,3 +402,13 @@ button.small { padding: 2px 9px; font-size: 12px; }
 .map-svg .fold:hover circle { stroke: var(--fg); }
 .map-svg .more rect { fill: var(--panel); stroke: var(--muted); stroke-dasharray: 3 2; }
 .map-svg .more text { font: 600 11px var(--font-ui); fill: var(--muted); dominant-baseline: central; }
+
+/* Your games (Lichess player explorer) */
+.me-summary { margin: 10px 0 8px; display: grid; gap: 6px; }
+.me-summary .me-big { font-weight: 600; }
+.me-check { font-size: 13px; padding: 6px 8px; border-radius: 6px; background: var(--accent-soft); }
+.me-check.off { background: transparent; border: 1px solid var(--bad); }
+.me .ex-row { grid-template-columns: 64px 70px 44px minmax(0, 1fr); }
+.me .ex-head { grid-template-columns: 64px 70px 44px minmax(0, 1fr); }
+.me-bar .win { background: var(--ok); color: #fff; }
+.me-bar .loss { background: var(--bad); color: #fff; }

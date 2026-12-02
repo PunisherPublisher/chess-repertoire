@@ -661,6 +661,201 @@ function fmtChance(c) {
   return (v < 10 ? v.toFixed(1) : Math.round(v)) + '%';
 }
 
+// ---------- Your games (Lichess player explorer) ----------
+// Below the Lichess database: how often *you* reached the current position in your own
+// Lichess games (with the colour of this repertoire), how those games ended, and what was
+// played next. The first time, Lichess has to go through all your games, which can take a
+// minute: the answer streams in (one JSON line per update) and the pane fills as it comes.
+// Answers are kept until the page is closed (your stats change as you play).
+const PLAYER_URL = 'https://explorer.lichess.ovh/player';
+const ME_KEY = 'chessrep.me';
+const meOpts = { speed: 'all', period: 'all' };
+const meCache = new Map(); // params|fen -> { data, done }
+let meCtrl = null;         // the running request (only one at a time)
+let meName = '';           // Lichess username behind a pasted token
+
+function loadMeOpts() {
+  try {
+    const o = JSON.parse(localStorage.getItem(ME_KEY) || 'null');
+    if (['all', 'bullet', 'blitz', 'rapid', 'classical'].includes(o?.speed)) meOpts.speed = o.speed;
+    if (['all', '12', '3'].includes(o?.period)) meOpts.period = o.period;
+  } catch {}
+}
+function saveMeOpts() { try { localStorage.setItem(ME_KEY, JSON.stringify(meOpts)); } catch {} }
+
+function meParams(name) {
+  const speeds = meOpts.speed === 'all' ? 'bullet,blitz,rapid,classical' : meOpts.speed;
+  let since = '';
+  if (meOpts.period !== 'all') {
+    const d = new Date();
+    d.setMonth(d.getMonth() - Number(meOpts.period));
+    since = `&since=${d.toISOString().slice(0, 7)}`;
+  }
+  return `player=${encodeURIComponent(name)}&color=${state.side}&variant=standard&speeds=${speeds}`
+    + `&modes=rated,casual&recentGames=0&moves=30${since}`;
+}
+
+// Username: from "Log in with Lichess", or asked from Lichess for a pasted token.
+async function myLichessName() {
+  if (lichessUser()) return lichessUser();
+  if (meName) return meName;
+  try {
+    const res = await fetch(`${LICHESS}/api/account`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (res.ok) meName = (await res.json()).username || '';
+  } catch {}
+  return meName;
+}
+
+function showMeMessage(text, withLogin = false) {
+  const el = $('me');
+  el.innerHTML = '';
+  const p = document.createElement('div');
+  p.className = 'ex-msg';
+  p.textContent = text;
+  if (withLogin) {
+    const b = document.createElement('button');
+    b.className = 'primary';
+    b.textContent = 'Log in with Lichess';
+    b.addEventListener('click', lichessLogin);
+    const row = document.createElement('div');
+    row.className = 'row-btns';
+    row.append(b);
+    p.append(row);
+  }
+  el.append(p);
+}
+
+async function requestMe() {
+  if (!getToken()) {
+    $('me-who').textContent = '';
+    return showMeMessage('Log in with Lichess to see how you did from each position in your own games.', true);
+  }
+  const name = await myLichessName();
+  if (!name) return showMeMessage('Could not get your Lichess name. Check your connection or log in with Lichess again.', true);
+  if (practice.on || map.on) return;
+  $('me-who').textContent = `${name} · as ${state.side}`;
+  const fen = positionAt(path()).chess.fen();
+  const params = meParams(name);
+  const key = params + '|' + fen;
+  const isCurrent = () => !practice.on && !map.on && key === meParams(name) + '|' + positionAt(path()).chess.fen();
+  const hit = meCache.get(key);
+  if (hit) {
+    renderMe(hit.data, hit.done, fen);
+    if (hit.done || meCtrl?.key === key) return;
+  } else if (meCtrl?.key !== key) {
+    $('me').innerHTML = '<p class="ex-msg">Loading your games…</p>';
+  }
+  if (meCtrl?.key === key) return;
+  meCtrl?.abort();
+  const ctrl = new AbortController();
+  ctrl.key = key;
+  meCtrl = ctrl;
+  try {
+    const res = await fetch(`${PLAYER_URL}?${params}&fen=${encodeURIComponent(fen)}`,
+      { headers: { Authorization: `Bearer ${getToken()}` }, signal: ctrl.signal });
+    if (!res.ok) throw Object.assign(new Error('http'), { status: res.status });
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const take = (line) => {
+      if (!line.trim()) return;
+      const data = JSON.parse(line);
+      meCache.set(key, { data, done: false });
+      if (isCurrent()) renderMe(data, false, fen);
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { take(buf.slice(0, i)); buf = buf.slice(i + 1); }
+    }
+    take(buf);
+    const last = meCache.get(key);
+    if (last) { last.done = true; if (isCurrent()) renderMe(last.data, true, fen); }
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    if (!isCurrent()) return;
+    if (e.status === 401 || e.status === 403) showMeMessage('Lichess did not accept your login. Log in with Lichess again.', true);
+    else if (e.status === 429) showMeMessage('Lichess is limiting requests. Wait a minute, then move to another position.');
+    else showMeMessage(e.status ? `Lichess returned an error (${e.status}).` : 'Could not reach Lichess. Check your internet connection.');
+  } finally {
+    if (meCtrl === ctrl) meCtrl = null;
+  }
+}
+
+// Win / draw / loss bar from your side.
+function meBar(win, draw, loss) {
+  const t = win + draw + loss;
+  const w = pct(win, t), d = pct(draw, t), l = Math.max(0, 100 - w - d);
+  const bar = document.createElement('span');
+  bar.className = 'bar me-bar';
+  bar.title = `${win} won · ${draw} drawn · ${loss} lost`;
+  bar.innerHTML = `<span class="win" style="width:${w}%">${w >= 12 ? w + '%' : ''}</span>`
+    + `<span class="d" style="width:${d}%">${d >= 12 ? d + '%' : ''}</span>`
+    + `<span class="loss" style="width:${l}%">${l >= 12 ? l + '%' : ''}</span>`;
+  return bar;
+}
+const myResult = (x) => (state.side === 'white'
+  ? [x.white, x.draws, x.black]
+  : [x.black, x.draws, x.white]);
+
+function renderMe(data, done, fen) {
+  const el = $('me');
+  el.innerHTML = '';
+  const [win, draw, loss] = myResult(data);
+  const total = win + draw + loss;
+  const filters = `${meOpts.speed === 'all' ? 'all speeds' : meOpts.speed}, ${$('me-period').selectedOptions[0].textContent.toLowerCase()}`;
+  if (!total) {
+    el.innerHTML = `<p class="ex-msg">${done
+      ? `You have not had this position in your games as ${state.side} (${filters}).`
+      : 'Lichess is looking through your games… The numbers fill in as it works.'}</p>`;
+    return;
+  }
+  const sum = document.createElement('div');
+  sum.className = 'me-summary';
+  const big = document.createElement('div');
+  big.className = 'me-big';
+  big.textContent = `You reached this position in ${fmt(total)} game${total === 1 ? '' : 's'}`;
+  sum.append(big, meBar(win, draw, loss));
+
+  // Repertoire check: on your move, did you play what you saved?
+  const node = nodeAt(path());
+  const games = (m) => m.white + m.draws + m.black;
+  const nextTotal = data.moves.reduce((s, m) => s + games(m), 0);
+  if (fen.split(' ')[1] === myColor() && node?.children.length && nextTotal) {
+    const rep = node.children.map((c) => c.san);
+    const inRep = data.moves.filter((m) => rep.includes(m.san)).reduce((s, m) => s + games(m), 0);
+    const others = data.moves.filter((m) => !rep.includes(m.san)).sort((a, b) => games(b) - games(a));
+    const yours = rep.length === 1 ? `your repertoire move (${rep[0]})` : `a repertoire move (${rep.join(', ')})`;
+    const check = document.createElement('div');
+    check.className = 'me-check' + (inRep < nextTotal ? ' off' : '');
+    check.textContent = inRep === nextTotal
+      ? `You always played ${yours} here (${fmt(nextTotal)} game${nextTotal === 1 ? '' : 's'}).`
+      : `You played ${yours} in ${fmt(inRep)} of ${fmt(nextTotal)} games; `
+        + others.slice(0, 3).map((m) => `${m.san} ${fmt(games(m))} time${games(m) === 1 ? '' : 's'}`).join(', ') + '.';
+    sum.append(check);
+  }
+  el.append(sum);
+
+  if (data.moves.length) {
+    const inTree = new Set((node?.children ?? []).map((c) => c.san));
+    el.insertAdjacentHTML('beforeend', '<div class="ex-head"><span>Move</span><span>Games</span><span>Share</span><span>Your results</span></div>');
+    for (const m of data.moves) {
+      const t = games(m);
+      const row = document.createElement('button');
+      row.className = 'ex-row' + (inTree.has(m.san) ? ' in-tree' : '');
+      row.title = `Play ${m.san}`;
+      row.innerHTML = `<span class="ex-san"></span><span class="ex-num">${fmt(t)}</span><span class="ex-pct">${pct(t, nextTotal)}%</span>`;
+      row.querySelector('.ex-san').textContent = m.san;
+      row.append(meBar(...myResult(m)));
+      row.addEventListener('click', () => playMove(m.san));
+      el.append(row);
+    }
+  }
+  el.insertAdjacentHTML('beforeend', `<p class="ex-total">${done ? '' : 'Still going through your games… '}Your games as ${state.side} (${filters}).</p>`);
+}
+
 // ---------- Engine evaluations (Lichess cloud) ----------
 // Lichess keeps Stockfish evaluations of millions of positions, which covers nearly every
 // opening position, usually at high depth. They are fetched like explorer data: through
@@ -1607,7 +1802,7 @@ function refresh() {
   }
   $('practice-panel').hidden = !practice.on;
   document.querySelector('.tree-panel').hidden = practice.on;
-  document.querySelector('.explorer-panel').hidden = practice.on;
+  document.querySelector('.ex-col').hidden = practice.on;
   $('pos-name').hidden = practice.on;
   renderBoard();
   renderStatus();
@@ -1616,6 +1811,7 @@ function refresh() {
   renderTree();
   renderBranchButton();
   requestExplorer();
+  requestMe();
 }
 
 // "Practise this branch": drill everything below the position you are looking at.
@@ -1884,6 +2080,9 @@ const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
 function lichessUser() { try { return localStorage.getItem(LI_USER_KEY) || ''; } catch { return ''; } }
 
 function tokenChanged() {
+  meName = '';
+  meCache.clear();
+  meCtrl?.abort();
   cache.clear();
   failed.clear();
   authFailed = false;
@@ -2316,6 +2515,13 @@ $('rating-max').addEventListener('change', (e) => {
   saveExplorerOpts();
   refresh();
 });
+for (const id of ['me-speed', 'me-period']) {
+  $(id).addEventListener('change', (e) => {
+    meOpts[id === 'me-speed' ? 'speed' : 'period'] = e.target.value;
+    saveMeOpts();
+    requestMe();
+  });
+}
 $('engine-lines').addEventListener('input', (e) => {
   const v = Number(e.target.value);
   if (!Number.isInteger(v) || v < 0 || v > 5) return;
@@ -2346,6 +2552,9 @@ loadExplorerOpts();
 fillRatingSelects();
 $('min-share').value = explorerOpts.minShare;
 $('engine-lines').value = explorerOpts.engineLines;
+loadMeOpts();
+$('me-speed').value = meOpts.speed;
+$('me-period').value = meOpts.period;
 await loadSavedExplorer();
 refresh();
 

@@ -10,6 +10,8 @@ Build and practise your chess opening repertoire in the browser.
   opponent replies your repertoire covers (blue) and which it misses (red).
 - Engine evaluations (Lichess cloud) for every explorer move, and ?! / ? / ?? marks on
   repertoire moves the engine finds clearly worse than its best move.
+- Your games: below the explorer, how you scored from each position in your own Lichess
+  games, and whether you actually played your repertoire move there.
 - Map view: a diagram of every move in your repertoire, with folding, zoom and click-to-open.
 - Practice mode with spaced repetition: the app plays the opponent, you play your moves.
 - Sign in with Google to save your repertoire and practice progress online and continue

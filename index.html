@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="styles.css?v=13">
+<link rel="stylesheet" href="styles.css?v=14">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -82,6 +82,7 @@
     <p id="turn" class="turn"></p>
   </section>
 
+  <div class="ex-col">
   <section class="panel explorer-panel">
     <div class="panel-head">
       <h2>Lichess explorer</h2>
@@ -106,6 +107,35 @@
     </div>
     <div id="explorer" class="explorer"></div>
   </section>
+
+  <section class="panel me-panel">
+    <div class="panel-head">
+      <h2>Your games</h2>
+      <span id="me-who" class="filter"></span>
+    </div>
+    <div class="ex-controls">
+      <span class="ctl">
+        <label for="me-speed">Speed</label>
+        <select id="me-speed">
+          <option value="all">All</option>
+          <option value="bullet">Bullet</option>
+          <option value="blitz">Blitz</option>
+          <option value="rapid">Rapid</option>
+          <option value="classical">Classical</option>
+        </select>
+      </span>
+      <span class="ctl">
+        <label for="me-period">Period</label>
+        <select id="me-period">
+          <option value="all">All time</option>
+          <option value="12">Last year</option>
+          <option value="3">Last 3 months</option>
+        </select>
+      </span>
+    </div>
+    <div id="me" class="explorer me"></div>
+  </section>
+  </div>
 </main>
 
 <section id="map-view" class="map-view" hidden>
@@ -155,6 +185,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=14"></script>
+<script type="module" src="app.js?v=15"></script>
 </body>
 </html>
