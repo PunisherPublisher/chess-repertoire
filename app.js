@@ -1,4 +1,5 @@
 import { Chess } from './lib/chess.js';
+import { firebaseConfig } from './firebase-config.js';
 
 // ---------- Settings ----------
 const STORE_KEY = 'chessrep.v1';
@@ -79,6 +80,7 @@ function save() {
       white: state.trees.white, black: state.trees.black, paths: state.paths, side: state.side,
     }));
   } catch { /* storage blocked */ }
+  noteLocalChange('repertoire');
 }
 
 function getToken() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } }
@@ -150,14 +152,21 @@ function moveLabel(ply, san) {
 
 // ---------- Confirm bar ----------
 let confirmAction = null;
-function askConfirm(text, yesLabel, onYes) {
+let cancelAction = null;
+let confirmTag = '';
+// opts.noLabel / opts.onNo: a second choice instead of plain Cancel; opts.tag names the question.
+function askConfirm(text, yesLabel, onYes, opts = {}) {
   $('confirm-text').textContent = text;
   $('confirm-yes').textContent = yesLabel;
+  $('confirm-no').textContent = opts.noLabel || 'Cancel';
   confirmAction = onYes;
+  cancelAction = opts.onNo || null;
+  confirmTag = opts.tag || '';
   $('confirm').hidden = false;
   $('confirm-yes').focus();
 }
-function closeConfirm() { $('confirm').hidden = true; confirmAction = null; }
+function closeConfirm() { $('confirm').hidden = true; confirmAction = null; cancelAction = null; confirmTag = ''; }
+const asking = (tag) => !$('confirm').hidden && confirmTag === tag;
 
 // ---------- Editing the tree ----------
 // Playing a move only moves along the line; new moves stay unsaved until Save.
@@ -560,8 +569,8 @@ function showExplorerError(status) {
   let msg;
   if (status === 401 || status === 403) {
     msg = getToken()
-      ? 'Lichess did not accept the saved token. Check it in Settings (⚙ at the top right).'
-      : 'Lichess wants a personal token for the explorer. Add one in Settings (⚙ at the top right).';
+      ? 'Lichess did not accept your login. Log in with Lichess again.'
+      : 'The Lichess explorer needs you to log in with your Lichess account (free).';
   } else if (status === 429) {
     msg = 'Lichess is limiting requests. Wait a minute, then retry.';
   } else if (status) {
@@ -578,8 +587,8 @@ function showExplorerError(status) {
   if (status === 401 || status === 403) {
     const add = document.createElement('button');
     add.className = 'primary';
-    add.textContent = getToken() ? 'Check token' : 'Add token';
-    add.addEventListener('click', () => $('btn-settings').click());
+    add.textContent = 'Log in with Lichess';
+    add.addEventListener('click', lichessLogin);
     btns.append(add);
   }
   const retry = document.createElement('button');
@@ -892,7 +901,10 @@ function loadProgress() {
     if (p?.daily) progress.daily = { ...progress.daily, ...p.daily };
   } catch {}
 }
-function saveProgress() { try { localStorage.setItem(PRACTICE_KEY, JSON.stringify(progress)); } catch {} }
+function saveProgress() {
+  try { localStorage.setItem(PRACTICE_KEY, JSON.stringify(progress)); } catch {}
+  noteLocalChange('practice');
+}
 function newLeftToday() {
   if (progress.daily.day !== today()) progress.daily = { day: today(), white: 0, black: 0 };
   return Math.max(0, NEW_PER_DAY - (progress.daily[state.side] || 0));
@@ -1450,6 +1462,346 @@ function importFile(file) {
   reader.readAsText(file);
 }
 
+// ---------- Lichess login ----------
+// "Log in with Lichess" (OAuth with PKCE, no server needed): Lichess sends the browser
+// back here with a one-time code, which the app swaps for a token. The token is kept
+// only in this browser, the same as a pasted personal token.
+const LICHESS = 'https://lichess.org';
+const LI_CLIENT = 'chess-repertoire';
+const LI_USER_KEY = 'chessrep.lichessUser';
+const OAUTH_KEY = 'chessrep.oauth';
+const redirectUri = () => location.origin + location.pathname;
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function lichessUser() { try { return localStorage.getItem(LI_USER_KEY) || ''; } catch { return ''; } }
+
+function tokenChanged() {
+  cache.clear();
+  failed.clear();
+  authFailed = false;
+  renderAccount();
+  refresh();
+}
+
+async function lichessLogin() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  const st = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  localStorage.setItem(OAUTH_KEY, JSON.stringify({ verifier, state: st }));
+  location.href = `${LICHESS}/oauth?${new URLSearchParams({
+    response_type: 'code', client_id: LI_CLIENT, redirect_uri: redirectUri(),
+    code_challenge_method: 'S256', code_challenge: challenge, state: st,
+  })}`;
+}
+
+// Back from Lichess with ?code=...&state=... (or ?error=... when you cancelled).
+async function finishLichessLogin() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('code') && !q.has('error')) return;
+  history.replaceState(null, '', location.pathname + location.hash);
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(OAUTH_KEY) || 'null'); localStorage.removeItem(OAUTH_KEY); } catch {}
+  if (q.has('error') || !saved || saved.state !== q.get('state')) return; // cancelled, or not started here
+  try {
+    const res = await fetch(`${LICHESS}/api/token`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'authorization_code', code: q.get('code'), code_verifier: saved.verifier,
+        redirect_uri: redirectUri(), client_id: LI_CLIENT,
+      }),
+    });
+    if (!res.ok) throw new Error(`Lichess answered ${res.status}`);
+    const token = (await res.json()).access_token;
+    if (!token) throw new Error('no token');
+    setToken(token);
+    localStorage.removeItem(LI_USER_KEY);
+    const acc = await fetch(`${LICHESS}/api/account`, { headers: { Authorization: `Bearer ${token}` } });
+    if (acc.ok) localStorage.setItem(LI_USER_KEY, (await acc.json()).username || 'Lichess');
+  } catch {
+    askConfirm('Logging in with Lichess did not work. Try again with the button in the explorer or in Account.', 'OK', () => {});
+  }
+}
+
+function lichessLogout() {
+  const token = getToken();
+  if (token && lichessUser()) {
+    fetch(`${LICHESS}/api/token`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  }
+  setToken('');
+  try { localStorage.removeItem(LI_USER_KEY); } catch {}
+  tokenChanged();
+}
+
+// ---------- Saving online (Google sign-in) ----------
+// Signed in, your repertoire and practice progress are also kept in your account (two
+// documents, "repertoire" and "practice"), so every browser where you sign in has them.
+// This browser's copy stays the working copy: changes are saved here first and sent
+// online a moment later, or once the internet is back. Changes made in another browser
+// are fetched when the app opens, comes back to the front, or gets its connection back.
+// If both sides changed, they are combined: no saved move or practice result is lost.
+// The Lichess login and the app's settings stay per browser.
+const SYNC_KEY = 'chessrep.sync';
+const DOCS = ['repertoire', 'practice'];
+const freshDocs = () => ({ repertoire: { t: 0, dirty: false }, practice: { t: 0, dirty: false } });
+// uid: signed-in account; docs[name].t: version online this browser last saw (0 = never);
+// docs[name].dirty: changed here since then.
+const sync = { uid: '', name: '', email: '', docs: freshDocs() };
+let cloud = null;         // cloud.js once loaded
+let user = null;          // the signed-in Firebase user
+let syncStatus = 'off';   // off | busy | ok | offline | error
+let syncError = '';
+let syncTimer = 0;
+let syncing = null;
+let syncAgain = false;
+const lastJson = { repertoire: '', practice: '' };
+
+function loadSync() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
+    if (s?.uid) Object.assign(sync, s, { docs: { ...freshDocs(), ...s.docs } });
+  } catch {}
+}
+function storeSync() { try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch {} }
+
+const docJson = {
+  repertoire: () => JSON.stringify({ white: state.trees.white, black: state.trees.black }),
+  practice: () => JSON.stringify({ cards: progress.cards, daily: progress.daily }),
+};
+function validDoc(name, d) {
+  return name === 'repertoire'
+    ? validTree(d?.white) && validTree(d?.black)
+    : !!(d?.cards?.white && d?.cards?.black && d?.daily);
+}
+function emptyDoc(name, d) {
+  return name === 'repertoire'
+    ? !d.white.children.length && !d.black.children.length
+    : !Object.keys(d.cards.white).length && !Object.keys(d.cards.black).length;
+}
+
+// Called by save() / saveProgress(): only a real change of the content counts.
+function noteLocalChange(name) {
+  const json = docJson[name]();
+  if (json === lastJson[name]) return;
+  lastJson[name] = json;
+  if (!sync.uid) return;
+  sync.docs[name].dirty = true;
+  storeSync();
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncNow, 2000);
+}
+
+function applyDoc(name, d) {
+  if (name === 'repertoire') {
+    for (const s of ['white', 'black']) {
+      state.trees[s] = d[s];
+      state.paths[s] = trimPath(d[s], state.paths[s]);
+    }
+  } else {
+    progress.cards = d.cards;
+    progress.daily = { ...progress.daily, ...d.daily };
+  }
+  lastJson[name] = docJson[name]();
+  if (name === 'repertoire') save(); else saveProgress();
+  refresh();
+}
+
+// Union of two trees: every move saved in either one.
+function mergeNodes(a, b) {
+  const out = { ...a, children: a.children.slice() };
+  for (const bc of b.children) {
+    const i = out.children.findIndex((c) => c.san === bc.san);
+    if (i < 0) out.children.push(bc); else out.children[i] = mergeNodes(out.children[i], bc);
+  }
+  return out;
+}
+function mergeDoc(name, a, b) {
+  if (name === 'repertoire') return { white: mergeNodes(a.white, b.white), black: mergeNodes(a.black, b.black) };
+  // Practice: per position, keep the card that was practised more (then the later due day).
+  const worked = (c) => (c.reps || 0) + (c.lapses || 0);
+  const cards = {};
+  for (const s of ['white', 'black']) {
+    cards[s] = { ...b.cards[s] };
+    for (const [k, c] of Object.entries(a.cards[s])) {
+      const o = cards[s][k];
+      if (!o || worked(c) > worked(o) || (worked(c) === worked(o) && c.due > o.due)) cards[s][k] = c;
+    }
+  }
+  const x = a.daily, y = b.daily;
+  const daily = x.day !== y.day ? (x.day > y.day ? x : y)
+    : { day: x.day, white: Math.max(x.white || 0, y.white || 0), black: Math.max(x.black || 0, y.black || 0) };
+  return { cards, daily };
+}
+
+async function upload(name) {
+  const json = docJson[name]();
+  const t = Date.now();
+  await cloud.writeDoc(user.uid, name, { json, t });
+  sync.docs[name].t = t;
+  if (docJson[name]() === json) sync.docs[name].dirty = false;
+  storeSync();
+}
+
+async function syncDoc(name) {
+  const st = sync.docs[name];
+  const remote = await cloud.readDoc(user.uid, name); // { json, t } or null
+  let theirs = null;
+  try { theirs = remote && JSON.parse(remote.json); } catch {}
+  if (!theirs || !validDoc(name, theirs)) { await upload(name); return; } // nothing online yet
+  if (remote.t === st.t) { if (st.dirty) await upload(name); return; }   // nothing new online
+
+  // Changed online since this browser last looked (or the first time here).
+  if (remote.json === docJson[name]()) { st.t = remote.t; st.dirty = false; storeSync(); return; }
+  const mine = JSON.parse(docJson[name]());
+  const takeTheirs = () => { applyDoc(name, theirs); st.t = remote.t; st.dirty = false; storeSync(); };
+  const combine = async () => { applyDoc(name, mergeDoc(name, mine, theirs)); st.t = remote.t; await upload(name); };
+
+  // First time here and the account has nothing worth keeping yet: send ours without asking.
+  if (!st.t && emptyDoc(name, theirs)) { await combine(); return; }
+  if (emptyDoc(name, mine) || (st.t && !st.dirty)) { takeTheirs(); return; }
+  if (!st.t && name === 'repertoire') {
+    // First sign-in in this browser, and it has a different repertoire: ask.
+    if (asking('merge')) return;
+    askConfirm('Your account already has a repertoire saved online, and this browser has a different one.',
+      'Use the online one', takeTheirs,
+      { noLabel: 'Combine both', onNo: () => { combine().then(() => setSyncStatus('ok'), syncFailed); }, tag: 'merge' });
+    return;
+  }
+  await combine();
+}
+
+function setSyncStatus(s, err) {
+  syncStatus = s;
+  syncError = err ? String(err.code || err.message || err) : '';
+  renderAccount();
+}
+function syncFailed(e) {
+  setSyncStatus(!navigator.onLine || e?.code === 'unavailable' ? 'offline' : 'error', e);
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => (cloud ? syncNow() : startCloud()), 60000); // try again in a minute
+}
+
+async function syncNow() {
+  clearTimeout(syncTimer);
+  if (!user || !cloud) return;
+  if (syncing) { syncAgain = true; return; }
+  setSyncStatus('busy');
+  syncing = (async () => {
+    try {
+      for (const name of DOCS) await syncDoc(name);
+      setSyncStatus('ok');
+    } catch (e) { syncFailed(e); }
+  })();
+  await syncing;
+  syncing = null;
+  if (syncAgain) { syncAgain = false; syncNow(); }
+}
+
+// Loads Firebase and follows the sign-in state. Returns false when it could not load (offline).
+let cloudStarting = null;
+function startCloud() {
+  if (!firebaseConfig) return Promise.resolve(false);
+  cloudStarting ??= (async () => {
+    try {
+      const m = await import('./cloud.js');
+      await m.init(firebaseConfig);
+      cloud = m;
+    } catch (e) {
+      cloudStarting = null;
+      if (sync.uid) syncFailed(e);
+      return false;
+    }
+    cloud.watchUser((u) => {
+      user = u;
+      if (u) {
+        if (sync.uid !== u.uid) Object.assign(sync, { uid: u.uid, docs: freshDocs() });
+        sync.name = u.displayName || u.email || 'Google account';
+        sync.email = u.email || '';
+        storeSync();
+        syncNow();
+      } else if (sync.uid) {
+        sync.uid = '';
+        storeSync();
+        setSyncStatus('off');
+      }
+      renderAccount();
+    });
+    return true;
+  })();
+  return cloudStarting;
+}
+
+async function googleSignIn() {
+  $('acct-msg').hidden = true;
+  try {
+    if (!(await startCloud())) throw new Error('Could not reach Google. Check your internet connection.');
+    await cloud.signIn();
+    $('account').close(); // show the app (and any question about combining) right away
+  } catch (e) {
+    if (e?.code === 'auth/popup-closed-by-user' || e?.code === 'auth/cancelled-popup-request') return;
+    $('acct-msg').textContent = e?.code === 'auth/popup-blocked'
+      ? 'The browser blocked the sign-in window. Allow pop-ups for this site and try again.'
+      : `Signing in did not work: ${e?.code || e?.message || e}`;
+    $('acct-msg').hidden = false;
+  }
+}
+
+async function googleSignOut() {
+  try { await cloud?.signOut(); } catch {}
+  user = null;
+  sync.uid = '';
+  storeSync();
+  setSyncStatus('off');
+}
+
+function syncText() {
+  if (syncStatus === 'busy') return 'Saving online…';
+  if (syncStatus === 'ok') return 'Everything is saved online.';
+  if (syncStatus === 'offline') return 'Offline: changes are kept in this browser and saved online when you are back online.';
+  if (syncStatus === 'error') return `Could not save online (${syncError}). Changes are kept in this browser; the app tries again later.`;
+  return 'Connecting…';
+}
+
+function renderAccount() {
+  const btn = $('btn-account');
+  btn.textContent = sync.uid ? (sync.name.split(' ')[0] || 'Account') : (firebaseConfig ? 'Sign in' : 'Account');
+  btn.dataset.sync = sync.uid ? syncStatus : '';
+  btn.title = sync.uid ? `${sync.name}: ${syncText()}` : 'Sign in, Lichess login';
+  if ($('account').open) renderAccountDialog();
+}
+
+function renderAccountDialog() {
+  const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
+  const button = (text, cls, fn) => { const b = el('button', text, cls); b.type = 'button'; b.addEventListener('click', fn); return b; };
+
+  const g = $('acct-google');
+  g.replaceChildren();
+  if (!firebaseConfig) {
+    g.append(el('p', 'Saving online is not set up in this copy of the app yet. Use Export and Import to move your repertoire.', 'note'));
+  } else if (sync.uid) {
+    g.append(el('p', `Signed in as ${sync.name}${sync.email && sync.email !== sync.name ? ` (${sync.email})` : ''}.`),
+      el('p', syncText(), 'sync-line'),
+      button('Sign out', 'ghost', googleSignOut),
+      el('p', 'Signing out keeps this browser’s copy.', 'note'));
+  } else {
+    g.append(el('p', 'Sign in to keep your repertoire and practice progress in your account and continue in any browser.'),
+      button('Sign in with Google', 'primary', googleSignIn));
+  }
+
+  const l = $('acct-lichess');
+  l.replaceChildren();
+  if (lichessUser()) {
+    l.append(el('p', `Logged in as ${lichessUser()}.`), button('Log out of Lichess', 'ghost', lichessLogout));
+  } else if (getToken()) {
+    l.append(el('p', 'Using a personal Lichess token.'),
+      button('Log in with Lichess instead', 'primary', lichessLogin), ' ',
+      button('Remove token', 'ghost', lichessLogout));
+  } else {
+    l.append(el('p', 'The explorer statistics come from Lichess, which needs you to log in (free account).'),
+      button('Log in with Lichess', 'primary', lichessLogin));
+  }
+  $('li-manual').hidden = !!lichessUser();
+}
+
 // ---------- Wiring ----------
 $('tab-white').addEventListener('click', () => { state.side = 'white'; state.selected = null; endSession(); closeConfirm(); save(); refresh(); });
 $('tab-black').addEventListener('click', () => { state.side = 'black'; state.selected = null; endSession(); closeConfirm(); save(); refresh(); });
@@ -1487,20 +1839,20 @@ boardEl.addEventListener('wheel', (e) => {
 $('btn-export').addEventListener('click', exportFile);
 $('file-import').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importFile(f); e.target.value = ''; });
 $('confirm-yes').addEventListener('click', () => { const fn = confirmAction; closeConfirm(); fn?.(); });
-$('confirm-no').addEventListener('click', closeConfirm);
-$('btn-settings').addEventListener('click', () => {
-  $('token').value = getToken();
-  $('settings').returnValue = '';
-  $('settings').showModal();
+$('confirm-no').addEventListener('click', () => { const fn = cancelAction; closeConfirm(); fn?.(); });
+$('btn-account').addEventListener('click', () => {
+  $('token').value = lichessUser() ? '' : getToken();
+  $('li-manual').open = false;
+  $('acct-msg').hidden = true;
+  renderAccountDialog();
+  $('account').showModal();
+  if (firebaseConfig && !cloud) startCloud(); // load sign-in in advance, so the popup opens at once
 });
-$('token-save').addEventListener('click', (e) => {
-  e.preventDefault();
-  $('settings').close();
+$('token-save').addEventListener('click', () => {
   setToken($('token').value.trim());
-  cache.clear();
-  failed.clear();
-  authFailed = false;
-  refresh();
+  try { localStorage.removeItem(LI_USER_KEY); } catch {}
+  $('li-manual').open = false;
+  tokenChanged();
 });
 
 document.addEventListener('keydown', (e) => {
@@ -1556,6 +1908,10 @@ $('min-share').addEventListener('input', (e) => {
 
 load();
 loadProgress();
+for (const name of DOCS) lastJson[name] = docJson[name]();
+loadSync();
+await finishLichessLogin();
+renderAccount();
 loadSound();
 renderSoundButton();
 // Browsers only allow sound after a click or key press: load the sound files then,
@@ -1566,6 +1922,11 @@ fillRatingSelects();
 $('min-share').value = explorerOpts.minShare;
 await loadSavedExplorer();
 refresh();
+
+// Signed in before: load Firebase and fetch changes made in other browsers.
+if (sync.uid) { setSyncStatus(navigator.onLine ? 'busy' : 'offline'); startCloud(); }
+addEventListener('online', () => { if (sync.uid) { if (cloud) syncNow(); else startCloud(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
 
 // On your PC: tell the local server (serve.py) this window is open, so it can switch
 // itself off a few seconds after the last app window closes. Not needed when hosted online.

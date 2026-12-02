@@ -1,9 +1,9 @@
 // Service worker: lets the app open without internet after the first visit.
 // App files: network first (so updates show right away), the saved copy when offline.
-// Fonts: saved copy first (they never change). Lichess requests are not touched here;
-// the app saves those itself.
-const CACHE = 'chessrep-v1';
-const CORE = ['./', 'index.html', 'app.js', 'styles.css', 'lib/chess.js', 'icon.png', 'manifest.webmanifest'];
+// Fonts and the Firebase sign-in code: saved copy first (a given version never changes).
+// Lichess and Firebase requests are not touched here; the app saves Lichess answers itself.
+const CACHE = 'chessrep-v2';
+const CORE = ['./', 'index.html', 'app.js', 'styles.css', 'lib/chess.js', 'firebase-config.js', 'cloud.js', 'icon.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
@@ -19,8 +19,9 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  const fonts = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
-  if (url.origin !== location.origin && !fonts) return; // Lichess etc.
+  const fonts = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com'
+    || (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'));
+  if (url.origin !== location.origin && !fonts) return; // Lichess, Firebase etc.
   if (url.pathname.endsWith('/ping')) return;           // local server check-ins
 
   if (fonts) {

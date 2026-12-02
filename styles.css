@@ -327,3 +327,22 @@ button.small { padding: 2px 9px; font-size: 12px; }
 .settings .steps { margin: 4px 0 10px; padding-left: 20px; color: var(--fg); line-height: 1.6; }
 .settings code { font-family: var(--font-mono); font-size: 12.5px; }
 .ex-msg .row-btns { display: flex; gap: 8px; margin-top: 8px; }
+
+/* Account */
+.account-btn { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-btn[data-sync]:not([data-sync=""])::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin-right: 7px; vertical-align: 1px; background: var(--ok);
+}
+.account-btn[data-sync="busy"]::before { background: var(--muted); }
+.account-btn[data-sync="offline"]::before { background: var(--draw); }
+.account-btn[data-sync="error"]::before { background: var(--bad); }
+.acct { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.acct h3 { font: 600 13px var(--font-ui); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 6px; }
+.settings .acct p { color: var(--fg); }
+.settings .acct p.note, .settings .acct .sync-line { color: var(--muted); font-size: 13px; }
+.acct details { margin: 8px 0; }
+.acct summary { cursor: pointer; color: var(--accent); }
+.token-row { display: flex; gap: 8px; }
+.token-row input { flex: 1; }
+.acct-msg { color: var(--danger) !important; }
