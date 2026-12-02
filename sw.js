@@ -2,7 +2,7 @@
 // App files: network first (so updates show right away), the saved copy when offline.
 // Fonts and the Firebase sign-in code: saved copy first (a given version never changes).
 // Lichess and Firebase requests are not touched here; the app saves Lichess answers itself.
-const CACHE = 'chessrep-v2';
+const CACHE = 'chessrep-v3';
 const CORE = ['./', 'index.html', 'app.js', 'styles.css', 'lib/chess.js', 'firebase-config.js', 'cloud.js', 'icon.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {

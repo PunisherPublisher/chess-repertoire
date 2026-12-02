@@ -207,7 +207,7 @@ button:disabled { opacity: .4; cursor: default; border-color: var(--line); }
 
 .explorer { display: grid; gap: 2px; }
 .ex-row {
-  display: grid; grid-template-columns: 64px 70px 44px minmax(0, 1fr); gap: 10px; align-items: center;
+  display: grid; grid-template-columns: 64px 70px 44px 62px minmax(0, 1fr); gap: 10px; align-items: center;
   width: 100%; text-align: left; border: 1px solid transparent; border-radius: 5px; padding: 4px 6px; background: transparent;
   font-variant-numeric: tabular-nums;
 }
@@ -216,8 +216,8 @@ button:disabled { opacity: .4; cursor: default; border-color: var(--line); }
 .ex-row.in-tree .ex-san::after { content: " \2713"; color: var(--accent); }
 .ex-san { font: 600 14px var(--font-mono); }
 .ex-num, .ex-pct { color: var(--muted); font-size: 12px; text-align: right; }
-.ex-head { display: grid; grid-template-columns: 64px 70px 44px minmax(0, 1fr); gap: 10px; padding: 0 7px 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-.ex-head span:nth-child(2), .ex-head span:nth-child(3) { text-align: right; }
+.ex-head { display: grid; grid-template-columns: 64px 70px 44px 62px minmax(0, 1fr); gap: 10px; padding: 0 7px 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.ex-head span:nth-child(2), .ex-head span:nth-child(3), .ex-head span:nth-child(4) { text-align: right; }
 .bar { display: flex; height: 16px; border-radius: 3px; overflow: hidden; border: 1px solid var(--line); font-size: 10px; line-height: 14px; }
 .bar span { display: block; text-align: center; overflow: hidden; white-space: nowrap; }
 .bar .w { background: var(--win); color: #333; }
@@ -346,3 +346,11 @@ button.small { padding: 2px 9px; font-size: 12px; }
 .token-row { display: flex; gap: 8px; }
 .token-row input { flex: 1; }
 .acct-msg { color: var(--danger) !important; }
+
+/* Engine evaluations */
+.ex-eval { font: 12px var(--font-mono); text-align: right; white-space: nowrap; color: var(--muted); }
+.ex-eval.best { color: var(--fg); font-weight: 600; }
+.judge { font: 700 12px var(--font-mono); margin-left: 3px; cursor: help; }
+.judge.inaccuracy { color: #c8a02a; }
+.judge.mistake { color: #e07b2c; }
+.judge.blunder { color: var(--bad); }

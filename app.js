@@ -498,19 +498,24 @@ const isOld = (key) => navigator.onLine && Date.now() - (savedAt.get(key) ?? Dat
 function loadExplorer(fen, priority = false, fresh = false) {
   const key = cacheKey(fen);
   if (cache.has(key) && !fresh) return Promise.resolve(cache.get(key));
-  let job = inflight.get(key);
-  if (job) {
-    if (priority && queue.includes(job)) { queue.splice(queue.indexOf(job), 1); queue.unshift(job); }
-    return job.promise;
+  return enqueue({ key, kind: 'explorer', url: `${EXPLORER_URL}?${explorerParams()}&fen=${encodeURIComponent(fen)}` }, priority);
+}
+
+// One request per position at a time; a priority request jumps the queue.
+function enqueue(job, priority) {
+  const known = inflight.get(job.key);
+  if (known) {
+    if (priority && queue.includes(known)) { queue.splice(queue.indexOf(known), 1); queue.unshift(known); }
+    return known.promise;
   }
-  job = { fen, key, params: explorerParams() };
   job.promise = new Promise((res, rej) => { job.resolve = res; job.reject = rej; });
-  inflight.set(key, job);
+  inflight.set(job.key, job);
   priority ? queue.unshift(job) : queue.push(job);
   pump();
   return job.promise;
 }
 
+let evalArrived = false;
 async function pump() {
   if (pumping) return;
   pumping = true;
@@ -518,30 +523,47 @@ async function pump() {
     const wait = pausedUntil - Date.now();
     if (wait > 0) await sleep(wait);
     const job = queue.shift();
+    const isEval = job.kind === 'eval';
     const token = getToken();
+    let retry = false;
     try {
-      const res = await fetch(`${EXPLORER_URL}?${job.params}&fen=${encodeURIComponent(job.fen)}`,
-        { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-      if (res.ok) {
-        const data = await res.json();
+      const res = await fetch(isEval ? evalUrl(job) : job.url,
+        { headers: token && !isEval ? { Authorization: `Bearer ${token}` } : {} });
+      if (isEval && res.status === 404 && job.multiPv > 1) {
+        job.multiPv = 1; // no 5-line evaluation saved: ask for the best line only
+        queue.unshift(job);
+        retry = true;
+      } else if (res.ok || (isEval && res.status === 404)) {
+        const data = isEval ? slimEval(res.ok ? await res.json() : null) : await res.json();
         cache.set(job.key, data);
         storeExplorer(job.key, data);
         job.resolve(data);
+        if (isEval) evalArrived = true;
         clearTimeout(chanceTimer);
-        chanceTimer = setTimeout(renderTree, 120);
+        chanceTimer = setTimeout(dataArrived, 120);
       } else {
         if (res.status === 429) pausedUntil = Date.now() + 60000;
-        if (res.status === 401 || res.status === 403) authFailed = true;
+        if (!isEval && (res.status === 401 || res.status === 403)) authFailed = true;
         else if (res.status !== 429) failed.add(job.key);
         job.reject(Object.assign(new Error('http'), { status: res.status }));
       }
     } catch (e) {
       job.reject(e);
     }
-    inflight.delete(job.key);
+    if (!retry) inflight.delete(job.key);
     await sleep(100);
   }
   pumping = false;
+}
+
+// New Lichess data: redraw what uses it (tree rows, and the explorer when evaluations came in).
+function dataArrived() {
+  renderTree();
+  if (evalArrived && !practice.on) {
+    const data = cache.get(cacheKey(positionAt(path()).chess.fen()));
+    if (data) renderExplorer(data);
+  }
+  evalArrived = false;
 }
 
 function requestExplorer() {
@@ -637,6 +659,106 @@ function fmtChance(c) {
   return (v < 10 ? v.toFixed(1) : Math.round(v)) + '%';
 }
 
+// ---------- Engine evaluations (Lichess cloud) ----------
+// Lichess keeps Stockfish evaluations of millions of positions, which covers nearly every
+// opening position, usually at high depth. They are fetched like explorer data: through
+// the same queue, saved on this PC, fetched again after a month. A position Lichess has no
+// evaluation for shows "–". Scores are from White's side, like on Lichess (+ = White better).
+const EVAL_URL = 'https://lichess.org/api/cloud-eval';
+const MATE = 10000;
+const MIN_EVAL_SHARE = 1; // explorer moves played less than this (%) are only evaluated when cheap
+const evalKey = (fen) => 'eval|' + fen.split(' ').slice(0, 4).join(' ');
+const evalUrl = (job) => `${EVAL_URL}?fen=${encodeURIComponent(job.fen)}&multiPv=${job.multiPv}`;
+
+// Keep only what the app uses: depth, and the first move + score of each line.
+function slimEval(e) {
+  return {
+    depth: e?.depth || 0,
+    pvs: (e?.pvs || []).map((p) => ({ u: p.moves.split(' ')[0], cp: p.cp, mate: p.mate })),
+  };
+}
+
+function wantEval(fen) {
+  const key = evalKey(fen);
+  if (cache.has(key) || failed.has(key) || inflight.has(key)) return;
+  enqueue({ key, kind: 'eval', fen, multiPv: 5 }, false).catch(() => {});
+}
+
+// Score of a line in centipawns from White's side; mates count as ±(MATE - moves to mate).
+const pvScore = (pv) => (pv.mate != null ? Math.sign(pv.mate) * (MATE - Math.abs(pv.mate)) : pv.cp);
+
+function fmtScore(s) {
+  if (Math.abs(s) > MATE - 1000) return (s > 0 ? '#' : '#-') + (MATE - Math.abs(s));
+  const v = Math.abs(s / 100).toFixed(1);
+  return v === '0.0' ? '0.0' : (s > 0 ? '+' : '−') + v;
+}
+
+// The UCI spellings of a move: Lichess writes castling as king-takes-rook (e1h1).
+function uciOf(m) {
+  const u = m.from + m.to + (m.promotion || '');
+  if (m.flags.includes('k')) return [u, m.from + 'h' + m.from[1]];
+  if (m.flags.includes('q')) return [u, m.from + 'a' + m.from[1]];
+  return [u];
+}
+
+// Score after playing `san` in `fen` (White's side). undefined = still loading, null = unknown.
+// askChild = false: only use what is already known (no request for the position after the move).
+// The evaluation of the position before the move is asked for first: its best lines often
+// already include the move, which saves a request.
+function moveScore(fen, san, askChild = true) {
+  let parent = cache.get(evalKey(fen));
+  if (!parent) {
+    if (!failed.has(evalKey(fen))) { wantEval(fen); return undefined; }
+    parent = { pvs: [] };
+  }
+  const chess = new Chess(fen);
+  let m;
+  try { m = chess.move(san); } catch { return null; }
+  const ucis = uciOf(m);
+  const pv = parent.pvs.find((p) => ucis.includes(p.u));
+  if (pv) return pvScore(pv);
+  if (chess.isCheckmate()) return chess.turn() === 'w' ? -MATE : MATE;
+  if (chess.isDraw()) return 0;
+  const child = cache.get(evalKey(chess.fen()));
+  if (!child) {
+    if (!askChild) return null;
+    wantEval(chess.fen());
+    return failed.has(evalKey(chess.fen())) ? null : undefined;
+  }
+  return child.pvs.length ? pvScore(child.pvs[0]) : null;
+}
+
+// How much a move gives away, judged like Lichess does: by the drop in winning chances
+// (-1 = lost, 1 = won) compared with the engine's best move.
+const winChance = (s) => 2 / (1 + Math.exp(-0.00368208 * Math.max(-1000, Math.min(1000, s)))) - 1;
+const JUDGEMENTS = [
+  { drop: 0.3, mark: '??', cls: 'blunder', name: 'Blunder' },
+  { drop: 0.2, mark: '?', cls: 'mistake', name: 'Mistake' },
+  { drop: 0.1, mark: '?!', cls: 'inaccuracy', name: 'Inaccuracy' },
+];
+
+function judgeMove(fen, san) {
+  const parent = cache.get(evalKey(fen));
+  const s = moveScore(fen, san);
+  if (!parent?.pvs.length || s == null) return null;
+  const pov = fen.split(' ')[1] === 'w' ? 1 : -1;
+  const best = parent.pvs[0];
+  const drop = winChance(pov * pvScore(best)) - winChance(pov * s);
+  const j = JUDGEMENTS.find((x) => drop >= x.drop);
+  if (!j) return null;
+  let bestSan = best.u;
+  try { bestSan = new Chess(fen).move({ from: best.u.slice(0, 2), to: best.u.slice(2, 4), promotion: best.u[4] }).san; } catch {}
+  return { ...j, text: `${j.name}: ${san} is ${fmtScore(s)}, the engine prefers ${bestSan} (${fmtScore(pvScore(best))}). Lichess cloud evaluation, depth ${parent.depth}.` };
+}
+
+function markEl(j) {
+  const el = document.createElement('span');
+  el.className = 'judge ' + j.cls;
+  el.textContent = j.mark;
+  el.title = j.text;
+  return el;
+}
+
 // ---------- Opening names ----------
 // Lichess names a position only when it is a known opening position, so the
 // current position takes the name of the latest named position on the way to it.
@@ -709,9 +831,15 @@ function renderExplorer(data) {
     || ((m.white + m.draws + m.black) / total) * 100 >= explorerOpts.minShare);
   const hidden = data.moves.length - shown.length;
 
-  ex.insertAdjacentHTML('beforeend', '<div class="ex-head"><span>Move</span><span>Games</span><span>Share</span><span>White / Draw / Black</span></div>');
+  const fen = positionAt(path()).chess.fen();
+  const myTurn = fen.split(' ')[1] === myColor();
+  const bestU = cache.get(evalKey(fen))?.pvs[0]?.u;
+  ex.insertAdjacentHTML('beforeend', '<div class="ex-head"><span>Move</span><span>Games</span><span>Share</span><span title="Engine evaluation after the move (Lichess cloud, + = White better)">Eval</span><span>White / Draw / Black</span></div>');
   for (const m of shown) {
     const t = m.white + m.draws + m.black;
+    // Evaluation: rare moves only when Lichess's best lines already include them.
+    const asked = inTree.has(m.san) || (t / total) * 100 >= MIN_EVAL_SHARE;
+    const s = moveScore(fen, m.san, asked);
     const w = pct(m.white, t), d = pct(m.draws, t), b = Math.max(0, 100 - w - d);
     const row = document.createElement('button');
     row.className = 'ex-row' + (inTree.has(m.san) ? ' in-tree' : '');
@@ -720,17 +848,32 @@ function renderExplorer(data) {
       <span class="ex-san"></span>
       <span class="ex-num">${fmt(t)}</span>
       <span class="ex-pct">${pct(t, total)}%</span>
+      <span class="ex-eval"></span>
       <span class="bar">
         <span class="w" style="width:${w}%">${w >= 12 ? w + '%' : ''}</span>
         <span class="d" style="width:${d}%">${d >= 12 ? d + '%' : ''}</span>
         <span class="b" style="width:${b}%">${b >= 12 ? b + '%' : ''}</span>
       </span>`;
     row.querySelector('.ex-san').textContent = m.san;
+    const ev = row.querySelector('.ex-eval');
+    ev.textContent = s === undefined ? '…' : s === null ? (asked ? '–' : '') : fmtScore(s);
+    if (s === null && asked) ev.title = 'Lichess has no evaluation for this position';
+    if (s != null) {
+      let u = null;
+      try { u = uciOf(new Chess(fen).move(m.san)); } catch {}
+      if (u && u.includes(bestU)) { ev.classList.add('best'); ev.title = 'The engine’s best move'; }
+      const j = myTurn && judgeMove(fen, m.san);
+      if (j) ev.append(markEl(j));
+    }
     row.addEventListener('click', () => playMove(m.san));
     ex.append(row);
   }
   const hiddenNote = hidden ? ` · ${hidden} move${hidden === 1 ? '' : 's'} under ${explorerOpts.minShare}% hidden` : '';
   ex.insertAdjacentHTML('beforeend', `<p class="ex-total">${fmt(total)} games from this position (${ratingLabel()})${hiddenNote}</p>`);
+  const here = cache.get(evalKey(fen));
+  if (here?.pvs.length) {
+    ex.insertAdjacentHTML('beforeend', `<p class="ex-total">Engine: ${fmtScore(pvScore(here.pvs[0]))} (Lichess cloud evaluation, depth ${here.depth})</p>`);
+  }
 }
 
 // ---------- Tree view ----------
@@ -747,6 +890,11 @@ function moveEl(san, p, ply, withNumber) {
     el.insertAdjacentHTML('beforeend', `<span class="num">${ply % 2 === 0 ? n + '.' : n + '...'}</span>`);
   }
   el.append(san);
+  // Your moves get ?! / ? / ?? when the engine finds them clearly worse than its best move.
+  if (mine) {
+    const j = judgeMove(positionAt(p.slice(0, -1)).chess.fen(), san);
+    if (j) el.append(markEl(j));
+  }
   el.title = 'Go to this position';
   el.addEventListener('click', () => goTo(p));
   return el;
