@@ -1115,6 +1115,102 @@ function renderExplorer(data) {
   }
 }
 
+// ---------- Transpositions ----------
+// The same position reached by different move orders in your tree. byKey: position ->
+// every saved path that reaches it; byPath: path -> position. Rebuilt when the tree changes.
+let transMemo = { key: '', value: null };
+function transIndex() {
+  const memoKey = state.side + JSON.stringify(tree());
+  if (transMemo.key === memoKey) return transMemo.value;
+  const byKey = new Map();
+  const byPath = new Map();
+  const walk = (node, chess, p) => {
+    for (const c of node.children) {
+      const next = new Chess(chess.fen());
+      try { next.move(c.san); } catch { continue; }
+      const cp = [...p, c.san];
+      const k = posKey(next.fen());
+      byPath.set(cp.join(' '), k);
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(cp);
+      walk(c, next, cp);
+    }
+  };
+  walk(tree(), new Chess(), []);
+  transMemo = { key: memoKey, value: { byKey, byPath } };
+  return transMemo.value;
+}
+
+// Other saved move orders that reach the same position as `p` ([] if none).
+function transpositionsOf(p) {
+  if (!p.length) return [];
+  const { byKey, byPath } = transIndex();
+  const k = byPath.get(p.join(' '));
+  return k ? byKey.get(k).filter((o) => !samePath(o, p)) : [];
+}
+
+// "1. Nf3 d5 2. d4 Nf6"
+function lineText(p) {
+  return p.map((san, i) => (i % 2 === 0 ? `${i / 2 + 1}. ${san}` : san)).join(' ');
+}
+
+function transMarkEl(others) {
+  const el = document.createElement('span');
+  el.className = 'tp';
+  el.textContent = '⇄';
+  el.title = 'Same position also reached by:\n' + others.map(lineText).join('\n');
+  return el;
+}
+
+// Below the move list: the other move orders to this position, and moves you saved
+// there but not here (with a button to copy them, so both move orders get the same answer).
+function renderTranspo() {
+  const box = $('transpo');
+  box.replaceChildren();
+  const p = path();
+  const here = nodeAt(p);
+  const others = here ? transpositionsOf(p) : [];
+  box.hidden = !others.length;
+  if (!others.length) return;
+  const head = document.createElement('div');
+  head.append(Object.assign(document.createElement('span'), { className: 'tp', textContent: '⇄ ' }), 'Same position as: ');
+  others.forEach((o, i) => {
+    const b = document.createElement('button');
+    b.className = 'tp-link';
+    b.textContent = lineText(o);
+    b.title = 'Go to this move order';
+    b.addEventListener('click', () => goTo(o));
+    if (i) head.append(' · ');
+    head.append(b);
+  });
+  box.append(head);
+
+  const mine = new Set(here.children.map((c) => c.san));
+  const missing = new Map(); // san -> subtree from the other move order
+  for (const o of others) {
+    for (const c of nodeAt(o)?.children ?? []) {
+      if (!mine.has(c.san)) missing.set(c.san, missing.has(c.san) ? mergeNodes(missing.get(c.san), c) : c);
+    }
+  }
+  if (missing.size) {
+    const ply = p.length;
+    const row = document.createElement('div');
+    row.className = 'tp-missing';
+    row.append(`Saved there but not here: ${[...missing.keys()].map((san) => moveLabel(ply, san)).join(', ')} `);
+    const copy = document.createElement('button');
+    copy.className = 'ghost small';
+    copy.textContent = 'Copy here';
+    copy.title = 'Add these moves, with everything you saved after them, to this move order';
+    copy.addEventListener('click', () => {
+      here.children.push(...[...missing.values()].map((n) => JSON.parse(JSON.stringify(n))));
+      save();
+      refresh();
+    });
+    row.append(copy);
+    box.append(row);
+  }
+}
+
 // ---------- Tree view ----------
 function samePath(a, b) { return a.length === b.length && a.every((s, i) => s === b[i]); }
 
@@ -1129,6 +1225,8 @@ function moveEl(san, p, ply, withNumber) {
     el.insertAdjacentHTML('beforeend', `<span class="num">${ply % 2 === 0 ? n + '.' : n + '...'}</span>`);
   }
   el.append(san);
+  const others = transpositionsOf(p);
+  if (others.length) el.append(transMarkEl(others));
   // Your moves get ?! / ? / ?? when the engine finds them clearly worse than its best move.
   if (mine) {
     const j = judgeMove(positionAt(p.slice(0, -1)).chess.fen(), san);
@@ -1237,6 +1335,7 @@ function renderTree() {
   const here = nodeAt(p);
   $('tree-title').textContent = state.side === 'white' ? 'White repertoire' : 'Black repertoire';
   renderCrumbs();
+  renderTranspo();
   renderPositionName();
   treeBaseName = openingAt(p)?.name ?? null;
 
@@ -1884,7 +1983,7 @@ function layoutMap() {
     const item = { node, p, parent, label, mine, shut, depth: p.length };
     items.push(item);
     maxDepth = Math.max(maxDepth, p.length);
-    maxLen = Math.max(maxLen, label.length + (mine ? 2 : 0));
+    maxLen = Math.max(maxLen, label.length + (mine ? 3 : 1) + 1);
     if (!node.children.length || shut) item.row = rows++;
     else {
       const kids = node.children.map((c) => walk(c, [...p, c.san], item));
@@ -1918,28 +2017,49 @@ function renderMap() {
   const L = (mapLayout = layoutMap());
   const cur = state.paths[state.side];
   const H = MAP.h;
+  const { byPath, byKey } = transIndex();
+  // How often each position is reached (your moves 100%, opponent moves by Lichess share).
+  for (const it of L.items) it.chance = it.depth ? reachChance(it.p) : 1;
 
   for (const it of L.items) { // lines first, so boxes sit on top
     if (!it.parent) continue;
     const x1 = it.parent.x + L.boxW, y1 = it.parent.y + H / 2;
     const x2 = it.x, y2 = it.y + H / 2, mx = (x1 + x2) / 2;
-    g.append(svgEl('path', { class: 'edge', d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}` }));
+    // Thicker = reached more often; still loading = medium.
+    const c = it.chance;
+    const w = c === null ? 2.5 : 1.2 + 8 * Math.pow(c, 0.6);
+    g.append(svgEl('path', {
+      class: 'edge' + (c !== null && c < 0.01 ? ' rare' : ''),
+      d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`,
+      style: `stroke-width:${w.toFixed(1)}px`, // inline, so it wins over the stylesheet
+    }));
   }
 
   for (const it of L.items) {
+    const rare = it.chance !== null && it.chance < 0.01;
     const node = svgEl('g', {
-      class: 'node' + (it.mine ? ' mine' : '') + (it.depth ? '' : ' root') + (samePath(it.p, cur) ? ' cur' : ''),
+      class: 'node' + (it.mine ? ' mine' : '') + (it.depth ? '' : ' root') + (samePath(it.p, cur) ? ' cur' : '') + (rare ? ' rare' : ''),
       transform: `translate(${it.x},${it.y})`,
     });
     node.append(svgEl('rect', { width: L.boxW, height: H, rx: 5 }));
     const t = svgEl('text', { x: MAP.pad, y: H / 2 }, it.label);
+    const tips = [];
+    if (it.depth) tips.push(`Reached in ${fmtChance(it.chance)} of games`);
+    const pk = it.depth ? byPath.get(mapKey(it.p)) : null;
+    const others = pk ? byKey.get(pk).filter((o) => !samePath(o, it.p)) : [];
+    if (others.length) {
+      t.append(svgEl('tspan', { class: 'tp-t', dx: 3 }, '⇄'));
+      tips.push('Same position also reached by:\n' + others.map(lineText).join('\n'));
+      node.dataset.pos = pk;
+    }
     if (it.mine) {
       const j = judgeMove(positionAt(it.p.slice(0, -1)).chess.fen(), it.p[it.p.length - 1]);
       if (j) {
         t.append(svgEl('tspan', { class: 'judge-t ' + j.cls, dx: 3 }, j.mark));
-        node.append(svgEl('title', {}, j.text));
+        tips.push(j.text);
       }
     }
+    if (tips.length) node.append(svgEl('title', {}, tips.join('\n\n')));
     node.append(t);
     node.dataset.path = mapKey(it.p);
     g.append(node);
@@ -2033,6 +2153,16 @@ mapSvg.addEventListener('wheel', (e) => {
   v.k = k;
   applyMapView();
 }, { passive: false });
+// Hovering a transposed position lights up the same position elsewhere in the diagram.
+mapSvg.addEventListener('mouseover', (e) => {
+  const pos = e.target.closest('.node')?.dataset.pos;
+  for (const n of mapSvg.querySelectorAll('.node.twin')) n.classList.remove('twin');
+  if (!pos) return;
+  for (const n of mapSvg.querySelectorAll('.node[data-pos]')) if (n.dataset.pos === pos) n.classList.add('twin');
+});
+mapSvg.addEventListener('mouseleave', () => {
+  for (const n of mapSvg.querySelectorAll('.node.twin')) n.classList.remove('twin');
+});
 mapSvg.addEventListener('click', (e) => {
   if (map.moved) { map.moved = false; return; } // end of a drag, not a click
   const fold = e.target.closest('[data-fold]');
