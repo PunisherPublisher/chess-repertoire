@@ -1954,6 +1954,10 @@ const map = {
   view: { white: null, black: null },             // { x, y, k } per colour
   drag: null,
   moved: false,
+  deadOpen: true,  // the Dead ends panel beside the map
+  deadKind: 'all', // all | answer | end
+  deadLimit: 20,
+  focus: '',       // path (joined by spaces) picked in the Dead ends panel
 };
 let mapTimer = 0;
 
@@ -1969,7 +1973,7 @@ const mapLabel = (p) => (p.length ? moveLabel(p.length - 1, p[p.length - 1]) : '
 
 // Places the boxes: each line end gets its own row, a branch sits midway between its first
 // and last line. Columns are as wide as the longest label (monospace font).
-function layoutMap() {
+function layoutMap(order) {
   const root = tree();
   const folded = map.folded[state.side];
   const items = [];
@@ -1986,7 +1990,7 @@ function layoutMap() {
     maxLen = Math.max(maxLen, label.length + (mine ? 3 : 1) + 1);
     if (!node.children.length || shut) item.row = rows++;
     else {
-      const kids = node.children.map((c) => walk(c, [...p, c.san], item));
+      const kids = (order.get(node) ?? node.children).map((c) => walk(c, [...p, c.san], item));
       item.row = (kids[0].row + kids[kids.length - 1].row) / 2;
     }
     return item;
@@ -2005,6 +2009,106 @@ function svgEl(tag, attrs = {}, text) {
   return el;
 }
 
+// How often each saved position is reached (your moves 100%, opponent moves by their Lichess
+// share with the Build settings; null = Lichess data still loading), each node's children
+// sorted from most to least common, and the dead ends: saved lines that stop.
+function mapChances() {
+  const me = myColor();
+  const chance = new Map(); // node -> chance
+  const order = new Map();  // node -> children, most common first
+  const ends = [];          // { p, chance, kind: 'answer' (your move missing) | 'end' (line stops after your move) }
+  const chess = new Chess();
+  const walk = (node, p, c) => {
+    chance.set(node, c);
+    if (!node.children.length) {
+      if (p.length) ends.push({ p, chance: c, kind: chess.turn() === me ? 'answer' : 'end' });
+      return;
+    }
+    const theirs = chess.turn() !== me;
+    const fen = chess.fen();
+    const data = theirs ? cache.get(cacheKey(fen)) : null;
+    if (theirs && !data) wantData(fen);
+    const kids = node.children.map((k, i) => ({
+      k, i, c: !theirs ? c : c === null || !data ? null : c * shareOf(data, k.san),
+    }));
+    kids.sort((a, b) => (b.c ?? -1) - (a.c ?? -1) || a.i - b.i); // unknown last, else saved order
+    order.set(node, kids.map((x) => x.k));
+    for (const x of kids) { chess.move(x.k.san); walk(x.k, [...p, x.k.san], x.c); chess.undo(); }
+  };
+  walk(tree(), [], 1);
+  // A line that stops where the same position continues in another line is not a dead end.
+  const { byPath, byKey } = transIndex();
+  const live = ends.filter((e) => !(byKey.get(byPath.get(mapKey(e.p))) ?? [])
+    .some((o) => !samePath(o, e.p) && nodeAt(o)?.children.length));
+  live.sort((a, b) => (b.chance ?? -1) - (a.chance ?? -1));
+  return { chance, order, ends: live };
+}
+
+const DEAD_KINDS = { answer: 'No answer', end: 'Line ends' };
+function renderDeadEnds(ends) {
+  const panel = $('dead-panel');
+  panel.hidden = !map.deadOpen;
+  $('map-dead').setAttribute('aria-pressed', String(map.deadOpen));
+  if (!map.deadOpen) return;
+  for (const b of panel.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === map.deadKind));
+  const shown = ends.filter((e) => map.deadKind === 'all' || e.kind === map.deadKind);
+  $('dead-count').textContent = shown.length ? `(${shown.length})` : '';
+  const list = $('dead-list');
+  list.replaceChildren();
+  if (!shown.length) {
+    const li = document.createElement('li');
+    li.className = 'dead-none';
+    li.textContent = ends.length ? 'None of this kind.' : 'No dead ends: every line continues.';
+    list.append(li);
+  }
+  for (const e of shown.slice(0, map.deadLimit)) {
+    const li = document.createElement('li');
+    const row = document.createElement('button');
+    row.className = 'dead-row' + (map.focus === mapKey(e.p) ? ' on' : '');
+    row.title = 'Show on the map';
+    row.dataset.path = mapKey(e.p);
+    const line = document.createElement('span');
+    line.className = 'dead-line';
+    line.textContent = lineText(e.p);
+    const meta = document.createElement('span');
+    meta.className = 'dead-meta';
+    const tag = document.createElement('span');
+    tag.className = 'dead-tag ' + e.kind;
+    tag.textContent = DEAD_KINDS[e.kind];
+    const pctEl = document.createElement('span');
+    pctEl.className = 'dead-pct';
+    pctEl.textContent = fmtChance(e.chance);
+    meta.append(tag, pctEl);
+    row.append(line, meta);
+    const open = document.createElement('button');
+    open.className = 'ghost small dead-open';
+    open.textContent = 'Open';
+    open.title = 'Open this position in Build to add moves';
+    open.dataset.open = mapKey(e.p);
+    li.append(row, open);
+    list.append(li);
+  }
+  const more = $('dead-more');
+  more.hidden = shown.length <= map.deadLimit;
+  more.textContent = `Show more (${shown.length - map.deadLimit})`;
+}
+
+// Unfolds the way to a position, centres the map on it and outlines it.
+function focusMapPath(p) {
+  const folded = map.folded[state.side];
+  for (let i = 1; i < p.length; i++) folded.delete(mapKey(p.slice(0, i)));
+  map.focus = mapKey(p);
+  renderMap();
+  const it = mapLayout.items.find((x) => samePath(x.p, p));
+  const svg = $('map-svg').getBoundingClientRect();
+  if (!it || !svg.width) return;
+  const v = map.view[state.side];
+  v.k = Math.max(v.k, 0.9);
+  v.x = svg.width / 2 - (it.x + mapLayout.boxW / 2) * v.k;
+  v.y = svg.height / 2 - (it.y + MAP.h / 2) * v.k;
+  applyMapView();
+}
+
 let mapLayout = null;
 function renderMap() {
   clearTimeout(mapTimer);
@@ -2014,12 +2118,14 @@ function renderMap() {
   $('map-stats').textContent = lines ? `${lines} line${lines === 1 ? '' : 's'} · ${countMoves(root) - 1} moves` : 'No moves yet';
   const g = $('map-g');
   g.replaceChildren();
-  const L = (mapLayout = layoutMap());
+  const MC = mapChances();
+  const L = (mapLayout = layoutMap(MC.order));
   const cur = state.paths[state.side];
   const H = MAP.h;
   const { byPath, byKey } = transIndex();
   // How often each position is reached (your moves 100%, opponent moves by Lichess share).
-  for (const it of L.items) it.chance = it.depth ? reachChance(it.p) : 1;
+  for (const it of L.items) it.chance = MC.chance.get(it.node) ?? null;
+  renderDeadEnds(MC.ends);
 
   for (const it of L.items) { // lines first, so boxes sit on top
     if (!it.parent) continue;
@@ -2038,7 +2144,7 @@ function renderMap() {
   for (const it of L.items) {
     const rare = it.chance !== null && it.chance < 0.01;
     const node = svgEl('g', {
-      class: 'node' + (it.mine ? ' mine' : '') + (it.depth ? '' : ' root') + (samePath(it.p, cur) ? ' cur' : '') + (rare ? ' rare' : ''),
+      class: 'node' + (it.mine ? ' mine' : '') + (it.depth ? '' : ' root') + (samePath(it.p, cur) ? ' cur' : '') + (rare ? ' rare' : '') + (map.focus === mapKey(it.p) ? ' focus' : ''),
       transform: `translate(${it.x},${it.y})`,
     });
     node.append(svgEl('rect', { width: L.boxW, height: H, rx: 5 }));
@@ -2077,7 +2183,7 @@ function renderMap() {
       f.append(svgEl('circle', { r: 7 }), svgEl('text', { y: 0.5 }, '−'), svgEl('title', {}, 'Fold this branch'));
       g.append(f);
     } else if (!it.node.children.length && it.depth) {
-      g.append(svgEl('text', { class: 'chance-t', x: end + 8, y: it.y + H / 2 }, fmtChance(reachChance(it.p))));
+      g.append(svgEl('text', { class: 'chance-t', x: end + 8, y: it.y + H / 2 }, fmtChance(it.chance)));
     }
   }
 
@@ -2178,6 +2284,19 @@ mapSvg.addEventListener('click', (e) => {
   const p = node.dataset.path ? node.dataset.path.split(' ') : [];
   map.on = false;
   goTo(p);
+});
+
+// Dead ends panel.
+$('map-dead').addEventListener('click', () => { map.deadOpen = !map.deadOpen; renderMap(); });
+$('dead-close').addEventListener('click', () => { map.deadOpen = false; renderMap(); });
+$('dead-more').addEventListener('click', () => { map.deadLimit += 20; renderMap(); });
+$('dead-panel').addEventListener('click', (e) => {
+  const kind = e.target.closest('[data-kind]')?.dataset.kind;
+  if (kind) { map.deadKind = kind; map.deadLimit = 20; renderMap(); return; }
+  const open = e.target.closest('[data-open]');
+  if (open) { map.on = false; goTo(open.dataset.open.split(' ')); return; }
+  const row = e.target.closest('.dead-row');
+  if (row) focusMapPath(row.dataset.path.split(' '));
 });
 
 // ---------- Export / import ----------

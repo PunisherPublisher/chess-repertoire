@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="styles.css?v=15">
+<link rel="stylesheet" href="styles.css?v=16">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -145,13 +145,30 @@
     <span id="map-stats" class="filter"></span>
     <span class="map-help">Drag to move · scroll to zoom · click a move to open it</span>
     <div class="map-actions">
+      <button id="map-dead" class="ghost small" aria-pressed="true" title="Show or hide the list of lines that stop">Dead ends</button>
       <button id="map-fit" class="ghost small">Fit</button>
       <button id="map-fold" class="ghost small" title="Fold every line after the first two moves">Fold all</button>
       <button id="map-unfold" class="ghost small">Unfold all</button>
       <button id="map-close" class="ghost small" title="Back to Build (Esc)">Close</button>
     </div>
   </div>
-  <svg id="map-svg" class="map-svg" role="img" aria-label="Diagram of the repertoire"><g id="map-g"></g></svg>
+  <div class="map-body">
+    <svg id="map-svg" class="map-svg" role="img" aria-label="Diagram of the repertoire"><g id="map-g"></g></svg>
+    <aside id="dead-panel" class="dead-panel">
+      <div class="dead-head">
+        <h3>Dead ends <span id="dead-count"></span></h3>
+        <button id="dead-close" class="ghost small" title="Hide this list" aria-label="Hide">✕</button>
+      </div>
+      <p class="dead-help">Where your lines stop, most common first (Lichess database, your Build settings).</p>
+      <div class="dead-filter" role="group" aria-label="Which dead ends">
+        <button class="ghost small" data-kind="all">All</button>
+        <button class="ghost small" data-kind="answer" title="The opponent moved and you have no answer saved">No answer</button>
+        <button class="ghost small" data-kind="end" title="The line stops after your move">Line ends</button>
+      </div>
+      <ol id="dead-list" class="dead-list"></ol>
+      <button id="dead-more" class="ghost small dead-more" hidden>Show more</button>
+    </aside>
+  </div>
 </section>
 
 <dialog id="account" class="settings">
@@ -186,6 +203,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=18"></script>
+<script type="module" src="app.js?v=19"></script>
 </body>
 </html>

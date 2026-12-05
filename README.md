@@ -13,7 +13,8 @@ Build and practise your chess opening repertoire in the browser.
 - Your games: below the explorer, how you scored from each position in your own Lichess
   games, and whether you actually played your repertoire move there.
 - Map view: a diagram of every move in your repertoire, with folding, zoom and click-to-open.
-  Thicker lines are the ones you'll meet more often; lines under 1% are faded.
+  Thicker lines are the ones you'll meet more often; lines under 1% are faded; branches are
+  sorted most common first. A Dead ends list shows where your lines stop, most common first.
 - Transpositions: a ⇄ mark wherever the same position is reached by another move order,
   with links to the other lines and a button to copy moves saved there.
 - Practice mode with spaced repetition: the app plays the opponent, you play your moves.

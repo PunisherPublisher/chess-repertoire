@@ -425,3 +425,34 @@ button.small { padding: 2px 9px; font-size: 12px; }
 .map-svg .tp-t { fill: #8a6fd1; font-weight: 700; }
 .map-svg .node.twin rect { stroke: #8a6fd1; stroke-width: 3; }
 .map-svg .node.twin { opacity: 1; }
+
+/* Map: Dead ends panel */
+.map-body { flex: 1; display: flex; min-height: 0; }
+.map-body .map-svg { flex: 1; min-width: 0; height: 100%; }
+.dead-panel { width: 290px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-left: 1px solid var(--line); overflow-y: auto; }
+.dead-panel[hidden] { display: none; }
+.dead-head { display: flex; align-items: center; justify-content: space-between; }
+.dead-head h3 { font: 600 13px var(--font-head); text-transform: uppercase; letter-spacing: .05em; margin: 0; }
+#dead-count { color: var(--muted); font-weight: 400; }
+.dead-help { margin: 0; font-size: 12px; color: var(--muted); }
+.dead-filter { display: flex; gap: 4px; }
+.dead-filter [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.dead-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.dead-list li { display: flex; align-items: stretch; gap: 4px; }
+.dead-row { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 6px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--fg); cursor: pointer; }
+.dead-row:hover, .dead-row.on { border-color: #e0a23a; }
+.dead-line { font: 12px var(--font-mono); overflow-wrap: anywhere; }
+.dead-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.dead-tag { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; border-radius: 8px; padding: 0 6px; }
+.dead-tag.answer { color: #fff; background: var(--bad); }
+.dead-tag.end { color: var(--muted); border: 1px solid var(--line); }
+.dead-pct { font-size: 12px; font-weight: 600; }
+.dead-open { align-self: center; }
+.dead-none { color: var(--muted); font-size: 12px; }
+.dead-more { align-self: flex-start; }
+.map-svg .node.focus rect { stroke: #e0a23a; stroke-width: 3; }
+.map-svg .node.focus { opacity: 1; }
+@media (max-width: 760px) {
+  .map-body { flex-direction: column; }
+  .dead-panel { width: auto; max-height: 40%; border-left: 0; border-top: 1px solid var(--line); }
+}
