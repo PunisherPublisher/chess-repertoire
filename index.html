@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="styles.css?v=17">
+<link rel="stylesheet" href="styles.css?v=18">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -108,6 +108,18 @@
         <span>%</span>
       </span>
     </div>
+    <div class="lines-bar">
+      <button id="lines-find" class="small" title="">Find good lines</button>
+      <span class="ctl">
+        <label for="lines-depth" title="How many of your own moves ahead to look">Your next</label>
+        <select id="lines-depth"><option value="1">1 move</option><option value="2">2 moves</option><option value="3">3 moves</option></select>
+      </span>
+      <span class="ctl">
+        <label for="lines-min" title="Your moves played in fewer games than this are not considered">Min games</label>
+        <input id="lines-min" type="number" min="1" step="10" inputmode="numeric">
+      </span>
+      <span id="lines-status" class="lines-status"></span>
+    </div>
     <div id="explorer" class="explorer"></div>
   </section>
 
@@ -205,6 +217,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=21"></script>
+<script type="module" src="app.js?v=22"></script>
 </body>
 </html>
