@@ -1336,6 +1336,28 @@ function buildCardIndex(start) {
   return { index, nodeKeys };
 }
 
+// Removes practice records the tree no longer uses: positions that are gone from the
+// repertoire, and records learned with an answer that has since changed (those count as
+// new anyway). Runs when the app opens and whenever the saved moves change.
+function pruneCards() {
+  const keepSide = state.side;
+  let removed = 0;
+  try {
+    for (const side of ['white', 'black']) {
+      state.side = side; // buildCardIndex works on the current colour
+      const { index } = buildCardIndex([]);
+      const cards = progress.cards[side];
+      for (const [k, c] of Object.entries(cards)) {
+        if (index.get(k)?.ans !== c.ans) { delete cards[k]; removed++; }
+      }
+    }
+  } finally {
+    state.side = keepSide;
+  }
+  if (removed) saveProgress();
+  return removed;
+}
+
 // A card whose answer changed since you learned it counts as new again.
 function cardFor(key, ans) {
   const c = progress.cards[state.side][key];
@@ -2189,6 +2211,7 @@ function noteLocalChange(name) {
   const json = docJson[name]();
   if (json === lastJson[name]) return;
   lastJson[name] = json;
+  if (name === 'repertoire') pruneCards();
   if (!sync.uid) return;
   sync.docs[name].dirty = true;
   storeSync();
@@ -2540,6 +2563,7 @@ load();
 loadProgress();
 for (const name of DOCS) lastJson[name] = docJson[name]();
 loadSync();
+pruneCards();
 await finishLichessLogin();
 renderAccount();
 loadSound();
