@@ -9,7 +9,7 @@ const EXPLORER_KEY = 'chessrep.explorer';
 // Lichess groups games into rating buckets: 1600 means 1600–1799, 2500 means 2500 and up.
 const BUCKETS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
 const NO_LIMIT = 9999;
-const explorerOpts = { ratingMin: 1600, ratingMax: 2000, minShare: 0, engineLines: 3, searchDepth: 2, minGames: 100 };
+const explorerOpts = { ratingMin: 1600, ratingMax: 2000, minShare: 0, engineLines: 3 };
 
 function loadExplorerOpts() {
   try {
@@ -19,8 +19,6 @@ function loadExplorerOpts() {
       if (BUCKETS.includes(o.ratingMax) || o.ratingMax === NO_LIMIT) explorerOpts.ratingMax = o.ratingMax;
       if (o.minShare >= 0 && o.minShare <= 50) explorerOpts.minShare = o.minShare;
       if (Number.isInteger(o.engineLines) && o.engineLines >= 0 && o.engineLines <= 5) explorerOpts.engineLines = o.engineLines;
-      if ([1, 2, 3].includes(o.searchDepth)) explorerOpts.searchDepth = o.searchDepth;
-      if (Number.isInteger(o.minGames) && o.minGames >= 1) explorerOpts.minGames = o.minGames;
     }
   } catch {}
   if (explorerOpts.ratingMax <= explorerOpts.ratingMin) explorerOpts.ratingMax = NO_LIMIT;
@@ -584,7 +582,6 @@ function requestExplorer() {
     return;
   }
   $('explorer').innerHTML = '<p class="ex-msg">Loading moves…</p>';
-  renderLineBar();
   loadExplorer(fen, true).then(
     (data) => { if (cacheKey(positionAt(path()).chess.fen()) === key) renderExplorer(data); },
     (err) => { if (cacheKey(positionAt(path()).chess.fen()) === key) showExplorerError(err.status); },
@@ -1076,11 +1073,7 @@ function renderExplorer(data) {
   const myTurn = fen.split(' ')[1] === myColor();
   const bestU = cache.get(evalKey(fen))?.pvs[0]?.u;
   renderEngineLines(ex, fen, data, total);
-  renderLineBar();
-  const run = lineRuns.get(searchKey(fen));
-  ex.classList.toggle('with-best', !!run);
-  const bestHead = run ? `<span title="Your score (wins + half the draws) when you follow up with your best moves${run.myTurn ? '' : ' after this reply'}">Best</span>` : '';
-  ex.insertAdjacentHTML('beforeend', `<div class="ex-head"><span>Move</span><span>Games</span><span>Share</span><span title="Engine evaluation after the move (Lichess cloud, + = White better)">Eval</span>${bestHead}<span>White / Draw / Black</span></div>`);
+  ex.insertAdjacentHTML('beforeend', '<div class="ex-head"><span>Move</span><span>Games</span><span>Share</span><span title="Engine evaluation after the move (Lichess cloud, + = White better)">Eval</span><span>White / Draw / Black</span></div>');
   for (const m of shown) {
     const t = m.white + m.draws + m.black;
     // Evaluation: rare moves only when Lichess's best lines already include them.
@@ -1094,7 +1087,7 @@ function renderExplorer(data) {
       <span class="ex-san"></span>
       <span class="ex-num">${fmt(t)}</span>
       <span class="ex-pct">${pct(t, total)}%</span>
-      <span class="ex-eval"></span>${run ? '<span class="ex-best"></span>' : ''}
+      <span class="ex-eval"></span>
       <span class="bar">
         <span class="w" style="width:${w}%">${w >= 12 ? w + '%' : ''}</span>
         <span class="d" style="width:${d}%">${d >= 12 ? d + '%' : ''}</span>
@@ -1111,18 +1104,6 @@ function renderExplorer(data) {
       const j = myTurn && judgeMove(fen, m.san);
       if (j) ev.append(markEl(j));
     }
-    if (run) {
-      const cell = row.querySelector('.ex-best');
-      const res = run.results.get(m.san);
-      if (res) {
-        cell.textContent = Math.round(res.v * 100) + '%';
-        if (res.raw != null && res.v - res.raw >= 0.01) cell.classList.add('up');
-        cell.title = lineTip(res, fen, m.san);
-      } else if (t < explorerOpts.minGames) {
-        cell.textContent = '–';
-        cell.title = `Fewer than ${explorerOpts.minGames} games`;
-      } else cell.textContent = run.done ? '–' : '…';
-    }
     row.addEventListener('click', () => playMove(m.san));
     ex.append(row);
   }
@@ -1132,198 +1113,6 @@ function renderExplorer(data) {
   if (here?.pvs.length) {
     ex.insertAdjacentHTML('beforeend', `<p class="ex-total">Engine: ${fmtScore(pvScore(here.pvs[0]))} (Lichess cloud evaluation, depth ${here.depth})</p>`);
   }
-}
-
-// ---------- Good lines (best score with your best follow-ups) ----------
-// A move's normal score averages every game after it, including the ones where that side
-// went wrong later. Here a move is scored the way you would play it: on your turns your best
-// move counts, on the opponent's turns their replies are averaged by how often Lichess
-// players choose them (the most common ones, until 90% of their games are covered).
-// Score = (wins + half the draws) / games, from your side. Moves with fewer than
-// minGames games are not considered for you, and small samples are pulled toward the
-// position's own score (SMOOTH virtual games), so a lucky 12-game move can't win.
-const SMOOTH = 50;
-const REPLY_COVER = 0.9;
-const MY_CANDIDATES = 4;
-const lineRuns = new Map(); // search key -> run
-let lineRun = null;          // the running search, if any
-
-const games = (x) => x.white + x.draws + x.black;
-function myScore(x) {
-  const t = games(x);
-  return t ? ((myColor() === 'w' ? x.white : x.black) + x.draws / 2) / t : null;
-}
-const smoothScore = (m, prior) => (myScore(m) * games(m) + prior * SMOOTH) / (games(m) + SMOOTH);
-const searchKey = (fen) => `${cacheKey(fen)}|${state.side}|${explorerOpts.searchDepth}|${explorerOpts.minGames}`;
-// "3. Nc3" / "2... e6" for a move played in a position.
-function numbered(fen, san) {
-  const [, turn, , , , n] = fen.split(' ');
-  return turn === 'w' ? `${n}. ${san}` : `${n}... ${san}`;
-}
-
-// Explorer data for the search: waits out Lichess's rate limit instead of giving up.
-async function searchData(fen, run) {
-  const key = cacheKey(fen);
-  if (cache.has(key)) return cache.get(key);
-  for (let tries = 0; tries < 4; tries++) {
-    if (run.stopped) throw new Error('stopped');
-    run.waiting++;
-    renderLineBar();
-    try {
-      run.keys.add(key);
-      return await loadExplorer(fen);
-    } catch (e) {
-      if (e.status !== 429 || run.stopped) return null;
-    } finally {
-      run.waiting--;
-      run.loaded++;
-      renderLineBar();
-    }
-  }
-  return null;
-}
-
-// Your turn: the best of your candidate moves. Returns { v, san, then } or null (no data).
-async function bestMine(fen, depth, run) {
-  const memo = `m|${fen}|${depth}`;
-  if (!run.memo.has(memo)) run.memo.set(memo, (async () => {
-    const data = await searchData(fen, run);
-    if (!data || !games(data)) return null;
-    const prior = myScore(data);
-    const cands = data.moves.filter((m) => games(m) >= explorerOpts.minGames)
-      .sort((a, b) => games(b) - games(a)).slice(0, MY_CANDIDATES);
-    if (!cands.length) return { v: prior, san: null };
-    const scored = await Promise.all(cands.map((m) => myMoveValue(fen, m, prior, depth, run)));
-    return scored.reduce((a, b) => (b.v > a.v ? b : a));
-  })());
-  return run.memo.get(memo);
-}
-
-// The value of one of your moves: its own score on your last move, else the opponent's
-// replies weighed by how often they come.
-async function myMoveValue(fen, m, prior, depth, run) {
-  const own = smoothScore(m, prior);
-  if (depth <= 1) return { v: own, san: m.san, raw: myScore(m) };
-  const chess = new Chess(fen);
-  chess.move(m.san);
-  const r = await theirReplies(chess.fen(), depth - 1, own, run);
-  return { v: r ? r.v : own, san: m.san, raw: myScore(m), replies: r?.replies };
-}
-
-// Opponent's turn: their common replies, each followed by your best answer.
-async function theirReplies(fen, depth, fallback, run) {
-  const data = await searchData(fen, run);
-  if (!data || !games(data)) return null;
-  const total = games(data);
-  const prior = myScore(data);
-  const picked = [];
-  let covered = 0;
-  for (const r of [...data.moves].sort((a, b) => games(b) - games(a))) {
-    if (covered >= REPLY_COVER * total) break;
-    picked.push(r);
-    covered += games(r);
-  }
-  if (!picked.length) return { v: fallback, replies: [] };
-  const replies = await Promise.all(picked.map(async (r) => {
-    const chess = new Chess(fen);
-    chess.move(r.san);
-    const best = await bestMine(chess.fen(), depth, run);
-    return { san: r.san, fen, share: games(r) / total, v: best ? best.v : smoothScore(r, prior), best };
-  }));
-  const w = replies.reduce((s, r) => s + r.share, 0);
-  return { v: replies.reduce((s, r) => s + r.v * r.share, 0) / w, replies };
-}
-
-// Runs the search from the current position: every explorer move with enough games gets a
-// best score, filled in as each one finishes.
-async function findGoodLines() {
-  if (lineRun) return;
-  const fen = positionAt(path()).chess.fen();
-  const data = cache.get(cacheKey(fen));
-  if (!data) return;
-  const run = {
-    key: searchKey(fen), fen, results: new Map(), memo: new Map(), keys: new Set(),
-    waiting: 0, loaded: 0, stopped: false, done: false, myTurn: fen.split(' ')[1] === myColor(),
-  };
-  lineRun = run;
-  lineRuns.set(run.key, run);
-  renderLineBar();
-  const prior = myScore(data);
-  const depth = explorerOpts.searchDepth;
-  const moves = data.moves.filter((m) => games(m) >= explorerOpts.minGames);
-  try {
-    await Promise.all(moves.map(async (m) => {
-      let res;
-      if (run.myTurn) res = await myMoveValue(fen, m, prior, depth, run);
-      else {
-        const chess = new Chess(fen);
-        chess.move(m.san);
-        const best = await bestMine(chess.fen(), depth, run);
-        res = { v: best ? best.v : smoothScore(m, prior), raw: myScore(m), best };
-      }
-      run.results.set(m.san, res);
-      if (cacheKey(positionAt(path()).chess.fen()) === cacheKey(fen)) renderExplorer(data);
-    }));
-    run.done = true;
-  } catch { /* stopped */ }
-  lineRun = null;
-  renderLineBar();
-  if (cacheKey(positionAt(path()).chess.fen()) === cacheKey(fen)) renderExplorer(data);
-}
-
-function stopGoodLines() {
-  const run = lineRun;
-  if (!run) return;
-  run.stopped = true;
-  for (let i = queue.length - 1; i >= 0; i--) {
-    const job = queue[i];
-    if (run.keys.has(job.key)) {
-      queue.splice(i, 1);
-      inflight.delete(job.key);
-      job.reject(Object.assign(new Error('stopped'), { status: 0 }));
-    }
-  }
-  lineRuns.delete(run.key);
-}
-
-function renderLineBar() {
-  const fen = positionAt(path()).chess.fen();
-  const run = lineRuns.get(searchKey(fen));
-  const btn = $('lines-find');
-  const st = $('lines-status');
-  const busyHere = lineRun && lineRun === run;
-  btn.textContent = busyHere ? 'Stop' : run?.done ? 'Search again' : 'Find good lines';
-  btn.disabled = (!!lineRun && !busyHere) || (!busyHere && !cache.has(cacheKey(fen)));
-  btn.title = lineRun && !busyHere ? 'A search is running for another position' : '';
-  if (busyHere) {
-    st.textContent = `Searching… ${run.loaded} position${run.loaded === 1 ? '' : 's'} loaded`
-      + (run.waiting ? `, ${run.waiting} waiting for Lichess` : '');
-  } else if (lineRun) st.textContent = 'Searching another position…';
-  else if (run?.done) st.textContent = 'Best column: score with your best follow-ups.';
-  else st.textContent = '';
-}
-
-// The text behind a Best value: which replies were counted and your best answer to each.
-function lineTip(res, fen, san) {
-  const pctS = (v) => Math.round(v * 100) + '%';
-  const out = [`Best ${pctS(res.v)} (normal ${res.raw == null ? '–' : pctS(res.raw)}), with your best follow-ups.`];
-  const replyLines = (replies, indent) => {
-    for (const r of replies ?? []) {
-      const after = new Chess(r.fen);
-      after.move(r.san);
-      const ans = r.best?.san ? ' → ' + numbered(after.fen(), r.best.san) : '';
-      out.push(`${indent}If ${numbered(r.fen, r.san)} (${Math.round(r.share * 100)}%)${ans}: ${pctS(r.v)}`);
-      if (r.best?.replies && indent.length < 4) replyLines(r.best.replies, indent + '   ');
-    }
-  };
-  if (res.replies) replyLines(res.replies, '');
-  else if (res.best?.san) {
-    const c = new Chess(fen);
-    c.move(san);
-    out.push(`Your best answer: ${numbered(c.fen(), res.best.san)}`);
-    replyLines(res.best.replies, '');
-  }
-  return out.join('\n');
 }
 
 // ---------- Transpositions ----------
@@ -3039,19 +2828,6 @@ $('engine-lines').addEventListener('input', (e) => {
   saveExplorerOpts();
   requestExplorer();
 });
-$('lines-find').addEventListener('click', () => (lineRun ? stopGoodLines() : findGoodLines()));
-$('lines-depth').addEventListener('change', (e) => {
-  explorerOpts.searchDepth = Number(e.target.value);
-  saveExplorerOpts();
-  requestExplorer();
-});
-$('lines-min').addEventListener('change', (e) => {
-  const v = Math.round(Number(e.target.value));
-  if (!Number.isFinite(v) || v < 1) { e.target.value = explorerOpts.minGames; return; }
-  explorerOpts.minGames = v;
-  saveExplorerOpts();
-  requestExplorer();
-});
 $('min-share').addEventListener('input', (e) => {
   const v = Number(e.target.value);
   if (!Number.isFinite(v) || v < 0 || v > 50) return;
@@ -3076,8 +2852,6 @@ loadExplorerOpts();
 fillRatingSelects();
 $('min-share').value = explorerOpts.minShare;
 $('engine-lines').value = explorerOpts.engineLines;
-$('lines-depth').value = explorerOpts.searchDepth;
-$('lines-min').value = explorerOpts.minGames;
 loadMeOpts();
 $('me-speed').value = meOpts.speed;
 $('me-period').value = meOpts.period;

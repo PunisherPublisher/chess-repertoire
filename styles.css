@@ -458,12 +458,3 @@ button.small { padding: 2px 9px; font-size: 12px; }
 }
 .nav .fen-btn { font-size: 12px; padding: 0 10px; white-space: nowrap; }
 .nav .fen-btn.done { color: var(--accent); border-color: var(--accent); }
-
-/* Good lines search */
-.lines-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 10px 0 8px; font-size: 13px; }
-.lines-status { color: var(--muted); font-size: 12px; }
-.ctl #lines-min { width: 64px; }
-.explorer.with-best .ex-row, .explorer.with-best .ex-head { grid-template-columns: 54px 52px 38px 50px 40px minmax(0, 1fr); gap: 8px; }
-.explorer.with-best .ex-head span:nth-child(5) { text-align: right; }
-.ex-best { text-align: right; font-size: 12px; color: var(--muted); }
-.ex-best.up { color: var(--accent); font-weight: 700; }

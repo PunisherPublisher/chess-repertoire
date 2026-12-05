@@ -8,9 +8,6 @@ Build and practise your chess opening repertoire in the browser.
 - Lichess opening explorer statistics (blitz, rapid, classical) with an adjustable rating range.
 - Chance of reaching each position, opening names, and arrows that show which popular
   opponent replies your repertoire covers (blue) and which it misses (red).
-- Find good lines: scores each explorer move the way you'd play it — your best follow-ups on
-  your turns, the opponent's replies weighed by how often they're played — so one strong line
-  isn't dragged down by the weak ones. Small samples are discounted.
 - Engine evaluations (Lichess cloud) for every explorer move, and ?! / ? / ?? marks on
   repertoire moves the engine finds clearly worse than its best move.
 - Your games: below the explorer, how you scored from each position in your own Lichess
