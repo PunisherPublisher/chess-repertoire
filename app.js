@@ -2688,6 +2688,33 @@ $('nav-back').addEventListener('click', back);
 $('nav-fwd').addEventListener('click', forward);
 $('nav-end').addEventListener('click', toEnd);
 $('nav-flip').addEventListener('click', () => { state.flipped = !state.flipped; renderBoard(); });
+
+// Copies the FEN of the position on the board, or the PGN of the moves that led there
+// (unsaved moves included).
+const copyTimers = {};
+const copyFen = () => copyText($('nav-fen'), positionAt(path()).chess.fen(), 'Copy FEN');
+function copyPgn() {
+  const p = path();
+  const head = `[Event "${state.side === 'white' ? 'White' : 'Black'} repertoire"]\n[Site "Chess Repertoire"]\n[Result "*"]\n\n`;
+  copyText($('nav-pgn'), head + (p.length ? lineText(p) + ' ' : '') + '*\n', 'Copy PGN');
+}
+async function copyText(btn, text, label) {
+  let ok = true;
+  try { await navigator.clipboard.writeText(text); }
+  catch { // older browsers / no permission: copy through a hidden text field
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    document.body.append(ta);
+    ta.select();
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+  }
+  btn.textContent = ok ? 'Copied ✓' : 'Copy failed';
+  btn.classList.toggle('done', ok);
+  clearTimeout(copyTimers[btn.id]);
+  copyTimers[btn.id] = setTimeout(() => { btn.textContent = label; btn.classList.remove('done'); }, 1500);
+}
+$('nav-fen').addEventListener('click', copyFen);
+$('nav-pgn').addEventListener('click', copyPgn);
 $('btn-delete').addEventListener('click', deleteCurrent);
 $('btn-save').addEventListener('click', saveDraft);
 $('btn-sound').addEventListener('click', () => {
@@ -2755,6 +2782,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Home') { toStart(); e.preventDefault(); }
   else if (e.key === 'End') { toEnd(); e.preventDefault(); }
   else if (e.key === 'Escape') { closeConfirm(); state.selected = null; renderBoard(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && !getSelection().toString()) { copyFen(); e.preventDefault(); }
 });
 
 // Explorer filters

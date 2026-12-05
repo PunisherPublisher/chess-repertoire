@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="styles.css?v=17">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -73,6 +73,8 @@
         <button id="nav-fwd" title="Forward (Right arrow)" aria-label="Forward">&#x25B6;</button>
         <button id="nav-end" title="End of line (End)" aria-label="Go to end of line">&#x23ED;</button>
         <button id="nav-flip" title="Flip board" aria-label="Flip board">&#x21C5;</button>
+        <button id="nav-fen" class="fen-btn" title="Copy the FEN of this position (Ctrl+C)">Copy FEN</button>
+        <button id="nav-pgn" class="fen-btn" title="Copy the moves that led to this position as PGN">Copy PGN</button>
       </div>
       <button id="btn-delete" class="ghost danger-text">Delete from here</button>
     </div>
@@ -203,6 +205,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=19"></script>
+<script type="module" src="app.js?v=21"></script>
 </body>
 </html>

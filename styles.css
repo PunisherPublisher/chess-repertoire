@@ -456,3 +456,5 @@ button.small { padding: 2px 9px; font-size: 12px; }
   .map-body { flex-direction: column; }
   .dead-panel { width: auto; max-height: 40%; border-left: 0; border-top: 1px solid var(--line); }
 }
+.nav .fen-btn { font-size: 12px; padding: 0 10px; white-space: nowrap; }
+.nav .fen-btn.done { color: var(--accent); border-color: var(--accent); }
