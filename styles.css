@@ -458,3 +458,11 @@ button.small { padding: 2px 9px; font-size: 12px; }
 }
 .nav .fen-btn { font-size: 12px; padding: 0 10px; white-space: nowrap; }
 .nav .fen-btn.done { color: var(--accent); border-color: var(--accent); }
+
+/* Export menu */
+.menu-wrap { position: relative; }
+.menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; min-width: 210px; display: flex; flex-direction: column; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+.menu-pop[hidden] { display: none; }
+.menu-pop button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; background: transparent; border: 0; border-radius: 5px; padding: 6px 10px; }
+.menu-pop button:hover { background: var(--accent-soft); }
+.menu-pop small { color: var(--muted); font-size: 11px; }

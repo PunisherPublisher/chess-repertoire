@@ -2300,15 +2300,66 @@ $('dead-panel').addEventListener('click', (e) => {
 });
 
 // ---------- Export / import ----------
-function exportFile() {
-  const blob = new Blob([JSON.stringify({ app: 'ChessRepertoire', version: 1, white: state.trees.white, black: state.trees.black, practice: progress.cards }, null, 1)], { type: 'application/json' });
+function download(text, type, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `repertoire-${new Date().toISOString().slice(0, 10)}.json`;
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function exportFile() {
+  const json = JSON.stringify({ app: 'ChessRepertoire', version: 1, white: state.trees.white, black: state.trees.black, practice: progress.cards }, null, 1);
+  download(json, 'application/json', `repertoire-${new Date().toISOString().slice(0, 10)}.json`);
+}
+
+// The whole tree as PGN movetext: the first saved move is the main line, the others are
+// variations in brackets. ply = half-moves played before the node's children.
+function pgnMovetext(root) {
+  const tok = (ply, san, num) => (ply % 2 === 0 ? `${ply / 2 + 1}. ${san}` : num ? `${(ply + 1) / 2}... ${san}` : san);
+  const line = (node, ply, num) => {
+    const out = [];
+    while (node.children.length) {
+      const [main, ...alts] = node.children;
+      out.push(tok(ply, main.san, num));
+      for (const alt of alts) out.push('(' + [tok(ply, alt.san, true), ...line(alt, ply + 1, false)].join(' ') + ')');
+      num = alts.length > 0; // after a variation, a Black move needs its number again
+      node = main;
+      ply++;
+    }
+    return out;
+  };
+  return line(root, 0, true).join(' ');
+}
+
+// Splits text into lines of at most 80 characters (PGN's usual width).
+function wrapPgn(text) {
+  const lines = [];
+  let cur = '';
+  for (const w of text.split(' ')) {
+    if (cur && cur.length + 1 + w.length > 80) { lines.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w;
+  }
+  if (cur) lines.push(cur);
+  return lines.join('\n');
+}
+
+function exportPgn() {
+  const today = new Date().toISOString().slice(0, 10);
+  const games = [];
+  for (const side of ['white', 'black']) {
+    const root = state.trees[side];
+    if (!root.children.length) continue;
+    const title = side === 'white' ? 'White repertoire' : 'Black repertoire';
+    games.push([
+      `[Event "${title}"]`, '[Site "Chess Repertoire"]', `[Date "${today.replaceAll('-', '.')}"]`,
+      '[Round "-"]', '[White "?"]', '[Black "?"]', '[Result "*"]', '',
+      wrapPgn(pgnMovetext(root) + ' *'),
+    ].join('\n'));
+  }
+  if (!games.length) { alert('Your repertoire is empty: there is nothing to export yet.'); return; }
+  download(games.join('\n\n') + '\n', 'application/x-chess-pgn', `repertoire-${today}.pgn`);
 }
 
 function importFile(file) {
@@ -2747,7 +2798,15 @@ boardEl.addEventListener('wheel', (e) => {
   lastWheel = now;
   if (e.deltaY < 0) back(); else forward();
 }, { passive: false });
-$('btn-export').addEventListener('click', exportFile);
+function showExportMenu(open) {
+  $('export-menu').hidden = !open;
+  $('btn-export').setAttribute('aria-expanded', String(open));
+}
+$('btn-export').addEventListener('click', () => showExportMenu($('export-menu').hidden));
+$('export-pgn').addEventListener('click', () => { showExportMenu(false); exportPgn(); });
+$('export-backup').addEventListener('click', () => { showExportMenu(false); exportFile(); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) showExportMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') showExportMenu(false); });
 $('file-import').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) importFile(f); e.target.value = ''; });
 $('confirm-yes').addEventListener('click', () => { const fn = confirmAction; closeConfirm(); fn?.(); });
 $('confirm-no').addEventListener('click', () => { const fn = cancelAction; closeConfirm(); fn?.(); });

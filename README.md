@@ -29,7 +29,10 @@ The explorer statistics come from Lichess, which needs a free personal token:
 open Settings (⚙) in the app and follow the three steps there.
 
 Your repertoire, practice progress and token are stored only in your own browser.
-Use **Export** to save a backup file or to move your repertoire to another computer
+**Export → PGN** downloads your whole repertoire (every branch as a variation) for Lichess
+Studies, ChessBase and other chess programs.
+
+Use **Export → Backup file** to save a backup or to move your repertoire to another computer
 or browser, and **Import** to load it there.
 
 ## Credits

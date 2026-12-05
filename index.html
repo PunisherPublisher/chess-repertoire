@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600&display=swap">
-<link rel="stylesheet" href="styles.css?v=19">
+<link rel="stylesheet" href="styles.css?v=20">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -28,7 +28,13 @@
   </nav>
   <p id="pos-name" class="pos-name" aria-live="polite"></p>
   <div class="file-actions">
-    <button id="btn-export" class="ghost">Export</button>
+    <div class="menu-wrap">
+      <button id="btn-export" class="ghost" aria-haspopup="true" aria-expanded="false">Export ▾</button>
+      <div id="export-menu" class="menu-pop" role="menu" hidden>
+        <button id="export-pgn" role="menuitem">PGN <small>for Lichess, ChessBase…</small></button>
+        <button id="export-backup" role="menuitem">Backup file <small>to import here later</small></button>
+      </div>
+    </div>
     <label class="ghost button" for="file-import">Import</label>
     <input id="file-import" type="file" accept=".json,application/json" hidden>
     <button id="btn-sound" class="ghost" aria-label="Sound"></button>
@@ -205,6 +211,6 @@
   </form>
 </dialog>
 
-<script type="module" src="app.js?v=23"></script>
+<script type="module" src="app.js?v=24"></script>
 </body>
 </html>
